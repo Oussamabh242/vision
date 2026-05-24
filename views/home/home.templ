@@ -1,0 +1,15 @@
+package home
+
+import (
+	"github.com/Oussamabh242/vision/handlers/shared"
+	"github.com/Oussamabh242/vision/views"
+)
+
+templ Home(conns []shared.DatabaseConn) {
+	@views.Layout("Home — Vision") {
+		<div class="flex min-h-screen bg-base-100">
+			@Sidebar(conns)
+			@ConnectionForm()
+		</div>
+	}
+}

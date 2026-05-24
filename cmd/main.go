@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -10,30 +9,13 @@ import (
 
 	"github.com/Oussamabh242/vision/internal"
 	"github.com/Oussamabh242/vision/internal/server"
-	"github.com/Oussamabh242/vision/views"
 )
 
 func main() {
 
 	cfg := internal.NewConfig()
 
-	server := server.NewServer(cfg.Logger)
-
-	server.Mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		component := views.Hello("templ + stdlib + slog")
-
-		if err := component.Render(r.Context(), w); err != nil {
-			cfg.Logger.Error("render error", "err", err)
-
-			http.Error(
-				w,
-				"internal server error",
-				http.StatusInternalServerError,
-			)
-
-			return
-		}
-	})
+	server := server.NewServer(cfg.Logger, cfg.DB)
 
 	go func() {
 		server.Run()

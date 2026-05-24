@@ -6,17 +6,21 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/Oussamabh242/vision/handlers"
 	"github.com/Oussamabh242/vision/internal"
+	"github.com/Oussamabh242/vision/internal/databases/manager"
 	"github.com/Oussamabh242/vision/internal/middlewares"
+	"github.com/jmoiron/sqlx"
 )
 
 type Server struct {
 	Logger *slog.Logger
 	Server *http.Server
 	Mux    *http.ServeMux
+	DB     *sqlx.DB
 }
 
-func NewServer(logger *slog.Logger) *Server {
+func NewServer(logger *slog.Logger, db *sqlx.DB) *Server {
 
 	srv := Server{}
 
@@ -36,6 +40,11 @@ func NewServer(logger *slog.Logger) *Server {
 	srv.Logger = logger
 	srv.Server = internal.NewServer(":3000", handler)
 	srv.Mux = mux
+	srv.DB = db
+
+	mgr := manager.NewManager(logger)
+
+	handlers.NewHandlerEntryPoint(srv.Logger, srv.DB, srv.Mux, mgr).Init()
 
 	return &srv
 }

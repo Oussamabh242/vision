@@ -1,0 +1,101 @@
+package home
+
+import (
+	"fmt"
+	"github.com/Oussamabh242/vision/handlers/shared"
+)
+
+type DBConnection struct {
+	Name   string
+	DBType string
+	Host   string
+	Port   string
+}
+
+var dummyConnections = []DBConnection{
+	{Name: "Production API", DBType: "PostgreSQL", Host: "db.prod.example.com", Port: "5432"},
+	{Name: "Staging DB", DBType: "MySQL", Host: "staging.example.com", Port: "3306"},
+	{Name: "Analytics", DBType: "PostgreSQL", Host: "analytics.internal", Port: "5432"},
+	{Name: "Local Dev", DBType: "SQLite", Host: "localhost", Port: "—"},
+	{Name: "Auth Service", DBType: "MySQL", Host: "auth-db.example.com", Port: "3306"},
+}
+
+func dbTypeIcon(dbType shared.DatabaseType) string {
+	switch dbType {
+	case shared.Postgres:
+		return "🐘"
+	case shared.MySql:
+		return "🐬"
+	case shared.Sqlite:
+		return "🪶"
+	default:
+		return "🗄️"
+	}
+}
+
+func dbTypeBadgeVariant(dbType shared.DatabaseType) string {
+	switch dbType {
+	case shared.Postgres:
+		return "badge-info"
+	case shared.MySql:
+		return "badge-warning"
+	case shared.Sqlite:
+		return "badge-success"
+	default:
+		return "badge-ghost"
+	}
+}
+
+templ Sidebar(conns []shared.DatabaseConn) {
+	<aside class="w-96 border-r border-base-300 bg-base-200 flex flex-col">
+		<!-- Sidebar Header -->
+		<div class="px-5 py-5 border-b border-base-300">
+			<div class="flex items-center gap-2.5 mb-4">
+				<span class="text-lg font-semibold tracking-tight">Vision</span>
+			</div>
+			<label class="input input-bordered input-sm flex items-center gap-2 w-full">
+				<svg class="w-4 h-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+					<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+				</svg>
+				<input type="text" placeholder="Search connections..." class="grow"/>
+			</label>
+		</div>
+		<!-- Connection List -->
+		<div class="flex-1 overflow-y-auto px-3 py-3">
+			<p class="px-2 mb-2 text-[11px] font-semibold uppercase tracking-wider opacity-50">
+				Connections ({ len(conns) })
+			</p>
+			<ul class="menu menu-sm rounded-box w-full p-0 gap-1">
+				for _, conn := range conns {
+					<li>
+						<a class="flex items-center gap-3" href={ templ.URL(fmt.Sprintf("/connections/%s", conn.Slug)) }>
+							<span class="text-lg leading-none" aria-hidden="true">
+								{ dbTypeIcon(conn.DbType) }
+							</span>
+							<div class="flex-1 min-w-0">
+								<p class="text-sm font-medium truncate">
+									{ conn.ConnectionName }
+								</p>
+								<p class="text-xs opacity-50 truncate">
+									{ conn.Host }
+								</p>
+							</div>
+							<span class={ "badgr badge-sm", dbTypeBadgeVariant(conn.DbType) }>
+								{ conn.DbType }
+							</span>
+						</a>
+					</li>
+				}
+			</ul>
+		</div>
+		<!-- Sidebar Footer -->
+		<div class="px-3 py-3 border-t border-base-300">
+			<button class="btn btn-primary btn-sm w-full">
+				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+					<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+				</svg>
+				New Connection
+			</button>
+		</div>
+	</aside>
+}

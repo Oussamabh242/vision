@@ -1,0 +1,118 @@
+package home
+
+templ ConnectionForm() {
+	<main class="flex-1 flex items-center justify-center p-8">
+		<div class="card bg-base-200 shadow-xl w-full max-w-lg">
+			<div class="card-body">
+				<!-- Form Header -->
+				<div class="text-center mb-2">
+					<div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 mb-4">
+						<svg class="w-7 h-7 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path>
+						</svg>
+					</div>
+					<h2 class="card-title justify-center text-2xl">New Connection</h2>
+					<p class="text-sm opacity-60 mt-1">Enter your database credentials to connect</p>
+				</div>
+				<!-- Connection Form -->
+				<form
+					class="space-y-4"
+					hx-post="/connections/connect"
+					hx-target="#connection-feedback"
+					hx-swap="innerHTML"
+				>
+					<!-- Connection Name -->
+					<fieldset class="fieldset">
+						<label class="fieldset-legend" for="conn-name">Connection Name</label>
+						<input
+							id="conn-name"
+							name="name"
+							type="text"
+							placeholder="e.g. Production DB"
+							class="input input-bordered w-full"
+						/>
+					</fieldset>
+					<!-- DB Type -->
+					<fieldset class="fieldset">
+						<label class="fieldset-legend" for="db-type">Database Type</label>
+						<select id="db-type" name="db_type" class="select select-bordered w-full">
+							<option value="postgresql">PostgreSQL</option>
+							<option value="mysql">MySQL</option>
+							<option value="sqlite">SQLite</option>
+						</select>
+					</fieldset>
+					<!-- Host & Port Row -->
+					<div class="grid grid-cols-3 gap-3">
+						<fieldset class="fieldset col-span-2">
+							<label class="fieldset-legend" for="host">Host</label>
+							<input
+								id="host"
+								name="host"
+								type="text"
+								placeholder="localhost"
+								class="input input-bordered w-full"
+							/>
+						</fieldset>
+						<fieldset class="fieldset">
+							<label class="fieldset-legend" for="port">Port</label>
+							<input
+								id="port"
+								name="port"
+								type="text"
+								placeholder="5432"
+								class="input input-bordered w-full"
+							/>
+						</fieldset>
+					</div>
+					<!-- Username -->
+					<fieldset class="fieldset">
+						<label class="fieldset-legend" for="username">Username</label>
+						<input
+							id="username"
+							name="username"
+							type="text"
+							placeholder="db_user"
+							class="input input-bordered w-full"
+						/>
+					</fieldset>
+					<!-- Password -->
+					<fieldset class="fieldset">
+						<label class="fieldset-legend" for="password">Password</label>
+						<input
+							id="password"
+							name="password"
+							type="password"
+							placeholder="••••••••"
+							class="input input-bordered w-full"
+						/>
+					</fieldset>
+					<fieldset class="fieldset">
+						<label class="fieldset-legend" for="dbname">Database Name</label>
+						<input
+							id="dbname"
+							name="dbname"
+							type="text"
+							placeholder="testdb"
+							class="input input-bordered w-full"
+						/>
+					</fieldset>
+					<!-- Actions -->
+					<div class="card-actions justify-end pt-2">
+						<button
+							type="button"
+							class="btn btn-ghost"
+							hx-post="/connections/test"
+							hx-include="closest form"
+							hx-target="#connection-feedback"
+							hx-swap="innerHTML"
+						>
+							Test
+						</button>
+						<button type="submit" class="btn btn-primary">Connect</button>
+					</div>
+					<div id="connection-feedback" class="text-sm"></div>
+				</form>
+			</div>
+		</div>
+	</main>
+}
