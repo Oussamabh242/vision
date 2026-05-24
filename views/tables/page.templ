@@ -1,0 +1,56 @@
+package tables
+
+import (
+	"fmt"
+
+	"github.com/Oussamabh242/vision/internal/databases/types"
+	"github.com/Oussamabh242/vision/views"
+)
+
+templ Page(slug string, connTitle string, tables []types.TableItem, activeTable string, grid GridModel) {
+	@views.Layout(connTitle + " — Vision") {
+		<div class="drawer lg:drawer-open h-screen overflow-hidden bg-base-100">
+			<input id="tables-drawer" type="checkbox" class="drawer-toggle"/>
+			<div class="drawer-content flex flex-col h-full min-h-0 min-w-0 overflow-hidden">
+				<!-- Top bar -->
+				<header class="navbar bg-base-100 border-b border-base-300">
+					<div class="flex-none lg:hidden">
+						<label for="tables-drawer" class="btn btn-ghost btn-square" aria-label="Open tables sidebar">
+							<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+							</svg>
+						</label>
+					</div>
+					<div class="flex-1 min-w-0">
+						<div class="breadcrumbs text-sm">
+							<ul>
+								<li>
+									<a href="/">Home</a>
+								</li>
+								<li>
+									<a href={ templ.URL(fmt.Sprintf("/connections/%s", slug)) }>{ connTitle }</a>
+								</li>
+								<li>
+									<span class="font-medium">{ activeTable }</span>
+								</li>
+							</ul>
+						</div>
+					</div>
+					<div class="flex-none">
+						<button class="btn btn-ghost btn-sm">Refresh</button>
+					</div>
+				</header>
+				<!-- Main region -->
+				<div class="flex-1 min-h-0 overflow-hidden">
+					<div id="data-grid" class="h-full min-h-0">
+						@Grid(slug, grid)
+					</div>
+				</div>
+			</div>
+			<div class="drawer-side">
+				<label for="tables-drawer" aria-label="Close sidebar" class="drawer-overlay"></label>
+				@Sidebar(slug, connTitle, tables, activeTable, false)
+			</div>
+		</div>
+	}
+}

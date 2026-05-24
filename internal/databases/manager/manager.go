@@ -8,6 +8,7 @@ import (
 	"github.com/Oussamabh242/vision/handlers/shared"
 	"github.com/Oussamabh242/vision/internal/databases/adapters"
 	"github.com/Oussamabh242/vision/internal/databases/ports"
+	"github.com/Oussamabh242/vision/internal/databases/types"
 )
 
 var (
@@ -70,13 +71,29 @@ func (m *Manager) Connect(db shared.DatabaseConn) error {
 	return nil
 }
 
-// func RouteTest(db shared.DatabaseConn) error {
-// 	switch db.DbType {
-// 	case shared.Postgres:
-// 		pg := adapters.PostgresAdapter{}
-// 		return pg.TestConnection(context.Background(), db.ToConnectionParams())
-// 	}
-//
-// 	return errors.New("Not Implemented")
-//
-// }
+func (m *Manager) ListTables(slug string) ([]types.TableItem, error) {
+	conn, ok := m.connections[slug]
+	if !ok {
+		return nil, errors.New("Connection not found")
+	}
+
+	return conn.ListTables(context.Background())
+}
+
+func (m *Manager) GetTableColumnsByTableName(slug string, tableName string) ([]string, error) {
+	conn, ok := m.connections[slug]
+	if !ok {
+		return nil, errors.New("Connection not found")
+	}
+
+	return conn.GetTableColumnsByTableName(context.Background(), tableName)
+}
+
+func (m *Manager) GetRowsForTable(slug string, tableName string, queryParams types.QueryParams) ([][]string, error) {
+	conn, ok := m.connections[slug]
+	if !ok {
+		return nil, errors.New("Connection not found")
+	}
+
+	return conn.GetRowsForTable(tableName, queryParams)
+}

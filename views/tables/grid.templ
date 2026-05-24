@@ -1,0 +1,178 @@
+package tables
+
+import (
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/Oussamabh242/vision/internal/databases/types"
+)
+
+templ GridResponse(slug string, connTitle string, tables []types.TableItem, activeTable string, grid GridModel) {
+	@Sidebar(slug, connTitle, tables, activeTable, true)
+	@Grid(slug, grid)
+}
+
+templ Grid(slug string, grid GridModel) {
+	<div class="h-full min-h-0 flex flex-col min-w-0">
+		<div class="px-4 py-3 border-b border-base-300 bg-base-100">
+			<div class="flex flex-wrap items-center gap-2">
+				<div class="min-w-0 flex-1">
+					<h1 class="text-lg font-semibold truncate">{ grid.Table }</h1>
+					<p class="text-xs opacity-60">
+						{ fmt.Sprintf("%d rows", grid.Total) }
+					</p>
+				</div>
+				<div class="flex items-center gap-2">
+					<div id="grid-loading" class="htmx-indicator">
+						<span class="loading loading-spinner loading-sm"></span>
+					</div>
+					<label class="input input-bordered input-sm flex items-center gap-2">
+						<svg class="w-4 h-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+						</svg>
+						<input class="grow" type="text" placeholder="Filter (soon)" disabled/>
+					</label>
+					<div class="join">
+						<button class="btn btn-sm join-item btn-ghost" disabled>Export</button>
+						<button class="btn btn-sm join-item btn-ghost" disabled>Schema</button>
+					</div>
+				</div>
+			</div>
+		</div>
+		<div class="flex-1 min-h-0 overflow-auto">
+			<div class="p-4">
+				<div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
+					<table class="table table-zebra table-sm">
+						<thead>
+							<tr>
+								for _, col := range grid.Columns {
+									<th class="whitespace-nowrap">
+										@SortHeaderLink(slug, grid, col)
+									</th>
+								}
+							</tr>
+						</thead>
+						<tbody>
+							if len(grid.Rows) == 0 {
+								<tr>
+									<td colspan={ strconv.Itoa(len(grid.Columns)) }>
+										<div class="py-10 text-center">
+											<p class="font-medium">No rows</p>
+											<p class="text-sm opacity-60">Try a different page or table.</p>
+										</div>
+									</td>
+								</tr>
+							} else {
+								for _, row := range grid.Rows {
+									<tr>
+										for _, cell := range row {
+											<td class="whitespace-nowrap">{ cell }</td>
+										}
+									</tr>
+								}
+							}
+						</tbody>
+					</table>
+				</div>
+			</div>
+		</div>
+		<div class="px-4 py-3 border-t border-base-300 bg-base-100">
+			@Pagination(slug, grid)
+		</div>
+	</div>
+}
+
+templ SortHeaderLink(slug string, grid GridModel, col string) {
+	<a
+		class="inline-flex items-center gap-1 link link-hover"
+		href={ templ.URL(buildGridURL(slug, grid.Table, nextSortQuery(grid, col))) }
+		hx-get={ buildGridURL(slug, grid.Table, nextSortQuery(grid, col)) }
+		hx-target="#data-grid"
+		hx-swap="innerHTML"
+		hx-push-url="true"
+		hx-indicator="#grid-loading"
+	>
+		<span>{ col }</span>
+		if grid.Sort == col {
+			<span class="text-xs opacity-70">
+				if strings.ToLower(grid.Dir) == "desc" {
+					{ "▼" }
+				} else {
+					{ "▲" }
+				}
+			</span>
+		}
+	</a>
+}
+
+templ Pagination(slug string, grid GridModel) {
+	<div class="flex flex-wrap items-center justify-between gap-2">
+		<div class="text-sm opacity-70">
+			{ fmt.Sprintf("Page %d of %d", grid.Page, grid.TotalPages()) }
+		</div>
+		<div class="join">
+			@PageBtn(slug, grid, "Prev", grid.Page-1, !grid.HasPrev())
+			@PageBtn(slug, grid, "Next", grid.Page+1, !grid.HasNext())
+		</div>
+	</div>
+}
+
+templ PageBtn(slug string, grid GridModel, label string, page int, disabled bool) {
+	<a
+		class={ "btn btn-sm join-item", templ.KV("btn-disabled", disabled) }
+		href={ templ.URL(buildGridURL(slug, grid.Table, pageQuery(grid, page))) }
+		hx-get={ buildGridURL(slug, grid.Table, pageQuery(grid, page)) }
+		hx-target="#data-grid"
+		hx-swap="innerHTML"
+		hx-push-url="true"
+		hx-indicator="#grid-loading"
+		aria-disabled={ templ.KV("true", disabled) }
+	>
+		{ label }
+	</a>
+}
+
+func buildGridURL(slug, table string, q url.Values) string {
+	path := fmt.Sprintf("/connections/%s/tables/%s", slug, table)
+	if len(q) == 0 {
+		return path
+	}
+	return path + "?" + q.Encode()
+}
+
+func nextSortQuery(grid GridModel, col string) url.Values {
+	q := baseQuery(grid)
+	q.Set("sort", col)
+	if grid.Sort == col {
+		if strings.ToLower(grid.Dir) == "desc" {
+			q.Set("dir", "asc")
+		} else {
+			q.Set("dir", "desc")
+		}
+	} else {
+		q.Set("dir", "asc")
+	}
+	q.Set("page", "1")
+	return q
+}
+
+func pageQuery(grid GridModel, page int) url.Values {
+	q := baseQuery(grid)
+	q.Set("page", strconv.Itoa(page))
+	return q
+}
+
+func baseQuery(grid GridModel) url.Values {
+	q := url.Values{}
+	if strings.TrimSpace(grid.Sort) != "" {
+		q.Set("sort", grid.Sort)
+	}
+	if strings.TrimSpace(grid.Dir) != "" {
+		q.Set("dir", grid.Dir)
+	}
+	q.Set("page", strconv.Itoa(grid.Page))
+	q.Set("size", strconv.Itoa(grid.Size))
+	return q
+}
