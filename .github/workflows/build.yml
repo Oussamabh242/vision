@@ -1,0 +1,51 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Add GOPATH/bin to PATH
+        run: echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Ensure C toolchain (sqlite3)
+        run: sudo apt-get update && sudo apt-get install -y build-essential
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install pnpm
+        run: make install-pnpm
+
+      - name: Install Node dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install templ
+        run: make install-templ
+
+      - name: Build CSS
+        run: make build-css
+
+      - name: Generate templ
+        run: make build-templ
+
+      - name: Build Go binary
+        run: |
+          mkdir -p tmp
+          go build -o ./tmp/main ./cmd/main.go
