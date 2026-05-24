@@ -15,73 +15,165 @@ templ GridResponse(slug string, connTitle string, tables []types.TableItem, acti
 }
 
 templ Grid(slug string, grid GridModel) {
-	<div class="h-full min-h-0 flex flex-col min-w-0">
-		<div class="px-4 py-3 border-b border-base-300 bg-base-100">
-			<div class="flex flex-wrap items-center gap-2">
-				<div class="min-w-0 flex-1">
-					<h1 class="text-lg font-semibold truncate">{ grid.Table }</h1>
-					<p class="text-xs opacity-60">
-						{ fmt.Sprintf("%d rows", grid.Total) }
-					</p>
-				</div>
-				<div class="flex items-center gap-2">
-					<div id="grid-loading" class="htmx-indicator">
-						<span class="loading loading-spinner loading-sm"></span>
+	<div class="drawer drawer-end h-full min-h-0">
+		<input id="row-drawer" type="checkbox" class="drawer-toggle"/>
+		<div class="drawer-content h-full min-h-0 flex flex-col min-w-0">
+			<div class="px-4 py-3 border-b border-base-300 bg-base-100">
+				<div class="flex flex-wrap items-center gap-2">
+					<div class="min-w-0 flex-1">
+						<h1 class="text-lg font-semibold truncate">{ grid.Table }</h1>
+						<p class="text-xs opacity-60">
+							{ fmt.Sprintf("%d rows", grid.Total) }
+						</p>
 					</div>
-					<label class="input input-bordered input-sm flex items-center gap-2">
-						<svg class="w-4 h-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-						</svg>
-						<input class="grow" type="text" placeholder="Filter (soon)" disabled/>
-					</label>
-					<div class="join">
-						<button class="btn btn-sm join-item btn-ghost" disabled>Export</button>
-						<button class="btn btn-sm join-item btn-ghost" disabled>Schema</button>
+					<div class="flex items-center gap-2">
+						<div id="grid-loading" class="htmx-indicator">
+							<span class="loading loading-spinner loading-sm"></span>
+						</div>
+						<label class="input input-bordered input-sm flex items-center gap-2">
+							<svg class="w-4 h-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+							</svg>
+							<input class="grow" type="text" placeholder="Filter (soon)" disabled/>
+						</label>
+						<div class="join">
+							<button class="btn btn-sm join-item btn-ghost" disabled>Export</button>
+							<button class="btn btn-sm join-item btn-ghost" disabled>Schema</button>
+						</div>
 					</div>
 				</div>
 			</div>
-		</div>
-		<div class="flex-1 min-h-0 overflow-auto">
-			<div class="p-4">
-				<div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-					<table class="table table-zebra table-sm">
-						<thead>
-							<tr>
-								for _, col := range grid.Columns {
-									<th class="whitespace-nowrap">
-										@SortHeaderLink(slug, grid, col)
-									</th>
-								}
-							</tr>
-						</thead>
-						<tbody>
-							if len(grid.Rows) == 0 {
+			<div class="flex-1 min-h-0 overflow-auto">
+				<div class="p-4">
+					<div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
+						<table id="grid-table" class="table table-zebra table-sm">
+							<thead>
 								<tr>
-									<td colspan={ strconv.Itoa(len(grid.Columns)) }>
-										<div class="py-10 text-center">
-											<p class="font-medium">No rows</p>
-											<p class="text-sm opacity-60">Try a different page or table.</p>
-										</div>
-									</td>
+									<th class="w-0"></th>
+									for _, col := range grid.Columns {
+										<th class="whitespace-nowrap" data-col={ col }>
+											@SortHeaderLink(slug, grid, col)
+										</th>
+									}
 								</tr>
-							} else {
-								for _, row := range grid.Rows {
+							</thead>
+							<tbody>
+								if len(grid.Rows) == 0 {
 									<tr>
-										for _, cell := range row {
-											<td class="whitespace-nowrap">{ cell }</td>
-										}
+										<td colspan={ strconv.Itoa(len(grid.Columns) + 1) }>
+											<div class="py-10 text-center">
+												<p class="font-medium">No rows</p>
+												<p class="text-sm opacity-60">Try a different page or table.</p>
+											</div>
+										</td>
 									</tr>
+								} else {
+									for i, row := range grid.Rows {
+										<tr data-row-index={ strconv.Itoa(i) }>
+											<td class="whitespace-nowrap">
+												<button type="button" class="btn btn-ghost btn-xs" data-row-open>
+													View
+												</button>
+											</td>
+											for _, cell := range row {
+												<td class="whitespace-nowrap">{ cell }</td>
+											}
+										</tr>
+									}
 								}
-							}
-						</tbody>
-					</table>
+							</tbody>
+						</table>
+					</div>
 				</div>
 			</div>
+			<div class="px-4 py-3 border-t border-base-300 bg-base-100">
+				@Pagination(slug, grid)
+			</div>
 		</div>
-		<div class="px-4 py-3 border-t border-base-300 bg-base-100">
-			@Pagination(slug, grid)
+		<div class="drawer-side z-40">
+			<label for="row-drawer" aria-label="Close" class="drawer-overlay"></label>
+			<aside class="w-[28rem] max-w-[90vw] h-full bg-base-100 border-l border-base-300 flex flex-col">
+				<div class="px-4 py-3 border-b border-base-300 flex items-center justify-between gap-3">
+					<div class="min-w-0">
+						<p class="text-xs opacity-60">Row</p>
+						<p id="row-drawer-title" class="font-semibold truncate">Details</p>
+					</div>
+					<label for="row-drawer" class="btn btn-ghost btn-sm">Close</label>
+				</div>
+				<div class="flex-1 overflow-y-auto p-4">
+					<div id="row-drawer-fields" class="space-y-3"></div>
+				</div>
+				<div class="px-4 py-3 border-t border-base-300 bg-base-100">
+					<button class="btn btn-primary btn-sm w-full" disabled>Save (soon)</button>
+				</div>
+			</aside>
 		</div>
 	</div>
+
+	<script>
+		(function () {
+			function el(tag, attrs) {
+				var node = document.createElement(tag);
+				if (attrs) {
+					for (var k in attrs) {
+						if (!Object.prototype.hasOwnProperty.call(attrs, k)) continue;
+						if (k === 'text') node.textContent = attrs[k];
+						else node.setAttribute(k, attrs[k]);
+					}
+				}
+				return node;
+			}
+
+			function buildField(name, value) {
+				var wrapper = el('div', { class: 'border-b border-base-300 pb-3' });
+				wrapper.appendChild(el('div', { class: 'text-xs opacity-70', text: name }));
+				if (value && value.length > 120) {
+					var ta = el('textarea', { class: 'textarea textarea-bordered textarea-sm w-full mt-2', rows: '3', readonly: 'true' });
+					ta.value = value;
+					wrapper.appendChild(ta);
+					return wrapper;
+				}
+				var input = el('input', { class: 'input input-bordered input-sm w-full mt-2', type: 'text', readonly: 'true' });
+				input.value = value || '';
+				wrapper.appendChild(input);
+				return wrapper;
+			}
+
+			var drawerToggle = document.getElementById('row-drawer');
+			var table = document.getElementById('grid-table');
+			if (!drawerToggle || !table) return;
+
+			var title = document.getElementById('row-drawer-title');
+			var fields = document.getElementById('row-drawer-fields');
+			if (!title || !fields) return;
+
+			table.addEventListener('click', function (e) {
+				var btn = e.target && e.target.closest ? e.target.closest('[data-row-open]') : null;
+				if (!btn) return;
+
+				var tr = btn.closest('tr');
+				if (!tr) return;
+
+				var idx = tr.getAttribute('data-row-index') || '';
+				title.textContent = idx !== '' ? ('Row ' + (parseInt(idx, 10) + 1)) : 'Row Details';
+
+				// Clear existing fields
+				fields.textContent = '';
+
+				var colThs = table.querySelectorAll('thead th[data-col]');
+				var tds = tr.querySelectorAll('td');
+				// First cell is the action column.
+				for (var i = 0; i < colThs.length; i++) {
+					var colName = colThs[i].getAttribute('data-col') || ('Column ' + (i + 1));
+					var cell = tds[i + 1];
+					var value = cell ? (cell.textContent || '').trim() : '';
+					fields.appendChild(buildField(colName, value));
+				}
+
+				drawerToggle.checked = true;
+			});
+		})();
+	</script>
 }
 
 templ SortHeaderLink(slug string, grid GridModel, col string) {
