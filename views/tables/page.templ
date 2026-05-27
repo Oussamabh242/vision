@@ -61,8 +61,22 @@ templ Page(slug string, connTitle string, tables []types.TableItem, activeTable 
 				<!-- Main region -->
 				<div class="flex-1 min-h-0 overflow-hidden relative">
 					<div id="data-view" class="absolute inset-0 h-full min-h-0 overflow-hidden transition-all duration-200 ease-out opacity-100 translate-y-0">
-						<div id="data-grid" class="h-full min-h-0">
-							@Grid(slug, grid)
+						<div class="h-full min-h-0 flex flex-col p-4 md:p-6 gap-3">
+							<div class="rounded-box border border-primary/40 bg-primary/10 px-3 py-2 shadow-[0_0_18px_rgba(59,130,246,0.35)] animate-pulse">
+								<div class="flex flex-wrap items-center justify-between gap-2">
+									<p class="text-sm font-medium">✨ Try AI SQL Builder — turn plain English into SQL in one click.</p>
+									<button
+										type="button"
+										class="btn btn-primary btn-xs"
+										hx-on:click="document.getElementById('tab-sql').classList.add('tab-active','border-primary'); document.getElementById('tab-sql').classList.remove('border-transparent'); document.getElementById('tab-data').classList.remove('tab-active','border-primary'); document.getElementById('tab-data').classList.add('border-transparent'); document.getElementById('sql-view').classList.remove('opacity-0','translate-y-1','pointer-events-none'); document.getElementById('sql-view').classList.add('opacity-100','translate-y-0'); document.getElementById('data-view').classList.remove('opacity-100','translate-y-0'); document.getElementById('data-view').classList.add('opacity-0','translate-y-1','pointer-events-none'); setTimeout(function(){ var aiInput = document.getElementById('ai-query-prompt'); if (aiInput) aiInput.focus(); }, 120);"
+									>
+										Try now
+									</button>
+								</div>
+							</div>
+							<div id="data-grid" class="flex-1 min-h-0 overflow-hidden">
+								@Grid(slug, grid)
+							</div>
 						</div>
 					</div>
 					<div id="sql-view" class="absolute inset-0 h-full min-h-0 overflow-auto bg-base-100 transition-all duration-200 ease-out opacity-0 translate-y-1 pointer-events-none">
@@ -73,6 +87,33 @@ templ Page(slug string, connTitle string, tables []types.TableItem, activeTable 
 										<div class="flex flex-wrap items-center justify-between gap-2">
 											<h2 class="card-title text-base">Run SQL Query</h2>
 										</div>
+
+										<div class="rounded-box border border-base-300 bg-base-100 p-3 space-y-2">
+											<p class="text-sm font-medium">AI SQL Generator</p>
+											<form
+												id="sql-generate-form"
+												class="flex flex-col sm:flex-row gap-2"
+												hx-post={ fmt.Sprintf("/connections/%s/query/generate", slug) }
+												hx-target="#sql-query-input"
+												hx-swap="innerHTML"
+												hx-indicator="#sql-generate-loading"
+											>
+												<input type="hidden" name="table" value={ activeTable }/>
+												<input
+													id="ai-query-prompt"
+													type="text"
+													name="prompt"
+													class="input input-bordered w-full"
+													placeholder={ fmt.Sprintf("e.g. top 20 rows from %s ordered by newest", activeTable) }
+												/>
+												<button type="submit" class="btn btn-secondary btn-sm">Generate</button>
+												<div id="sql-generate-loading" class="htmx-indicator self-center">
+													<span class="loading loading-spinner loading-sm"></span>
+												</div>
+											</form>
+											<p class="text-xs opacity-60">Describe what you need, generate SQL, then review and run it.</p>
+										</div>
+
 										<form
 											id="sql-runner-form"
 											class="space-y-3"
@@ -83,6 +124,7 @@ templ Page(slug string, connTitle string, tables []types.TableItem, activeTable 
 										>
 											<input type="hidden" name="table" value={ activeTable }/>
 											<textarea
+												id="sql-query-input"
 												name="query"
 												class="textarea textarea-bordered w-full min-h-48 font-mono text-sm"
 												placeholder={ fmt.Sprintf("SELECT * FROM %s LIMIT 100;", activeTable) }

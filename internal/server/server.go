@@ -8,9 +8,12 @@ import (
 
 	"github.com/Oussamabh242/vision/handlers"
 	"github.com/Oussamabh242/vision/internal"
+	"github.com/Oussamabh242/vision/internal/ai"
 	"github.com/Oussamabh242/vision/internal/databases/manager"
+	"github.com/Oussamabh242/vision/internal/env"
 	"github.com/Oussamabh242/vision/internal/middlewares"
 	"github.com/jmoiron/sqlx"
+	"github.com/tmc/langchaingo/agents"
 )
 
 type Server struct {
@@ -18,10 +21,11 @@ type Server struct {
 	Server *http.Server
 	Mux    *http.ServeMux
 	DB     *sqlx.DB
+	Agent  *agents.Executor
+	Env    *env.Env
 }
 
-func NewServer(logger *slog.Logger, db *sqlx.DB) *Server {
-
+func NewServer(logger *slog.Logger, db *sqlx.DB, env *env.Env) *Server {
 	srv := Server{}
 
 	mux := http.NewServeMux()
@@ -44,7 +48,21 @@ func NewServer(logger *slog.Logger, db *sqlx.DB) *Server {
 
 	mgr := manager.NewManager(logger)
 
-	handlers.NewHandlerEntryPoint(srv.Logger, srv.DB, srv.Mux, mgr).Init()
+	llm, err := ai.ConnectToLLM(
+		env.BaseURL,
+		env.ApiKey,
+		env.Version,
+		env.Model,
+	)
+
+	if err != nil {
+		logger.Error("failed to connect to LLM", "err", err)
+		os.Exit(1)
+	}
+
+	srv.Agent = ai.NewAgent(llm, mgr)
+
+	handlers.NewHandlerEntryPoint(srv.Logger, srv.DB, srv.Mux, mgr, srv.Agent).Init()
 
 	return &srv
 }

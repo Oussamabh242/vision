@@ -7,15 +7,20 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Envek/godotenv"
 	"github.com/Oussamabh242/vision/internal"
+	"github.com/Oussamabh242/vision/internal/env"
 	"github.com/Oussamabh242/vision/internal/server"
 )
 
 func main() {
 
+	godotenv.Load()
+
+	env := env.NewEnv()
 	cfg := internal.NewConfig()
 
-	server := server.NewServer(cfg.Logger, cfg.DB)
+	server := server.NewServer(cfg.Logger, cfg.DB, env)
 
 	go func() {
 		server.Run()
