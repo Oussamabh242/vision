@@ -18,14 +18,25 @@ type PostgresAdapter struct {
 func (p *PostgresAdapter) TestConnection(ctx context.Context, params ports.ConnectionParams) error {
 	dsn := fmt.Sprintf("user=%s password=%s dbname=%s sslmode=disable host=%s port=%d", params.User, params.Password, params.Database, params.Host, params.Port)
 	db, err := sqlx.Connect("postgres", dsn)
+	if err != nil {
+		return err
+	}
 	db.Close()
-	return err
+	return nil
 }
 func (p *PostgresAdapter) Connect(ctx context.Context, params ports.ConnectionParams) (ports.DatabasePort, error) {
 	dsn := fmt.Sprintf("user=%s password=%s dbname=%s sslmode=disable host=%s port=%d", params.User, params.Password, params.Database, params.Host, params.Port)
 	db, err := sqlx.Connect("postgres", dsn)
+	if err != nil {
+		return nil, err
+	}
 	p.DB = db
 	return p, err
+}
+
+func (p *PostgresAdapter) ListTablesFromQueryRow() ([]string, error) {
+
+	return nil, nil
 }
 
 func (p *PostgresAdapter) ListTables(ctx context.Context) ([]types.TableItem, error) {
@@ -53,6 +64,22 @@ func (p *PostgresAdapter) GetTableColumnsByTableName(ctx context.Context, tableN
 	return columns, err
 }
 
-func (p *PostgresAdapter) GetRowsForTable(table string, queryParmas types.QueryParams) ([][]string, error) {
+func (p *PostgresAdapter) GetRowsForTable(table string, queryParmas types.QueryParams) ([][]string, []string, error) {
 	return PostgresGetRowsForTable(context.Background(), *p.DB, table, queryParmas)
+}
+
+func (p *PostgresAdapter) GetRowsColsFromQuery(query string) ([][]string, []string, error) {
+	return GetRowsColumnsFromQueryString(context.Background(), *p.DB, query)
+}
+
+func (p *PostgresAdapter) GetTableJsonSchema(tableName string) (string, error) {
+	return GetTableJsonSchema(context.Background(), p.DB, tableName)
+}
+
+func (p *PostgresAdapter) SearchTables(query string) ([]string, error) {
+	return SearchTables(context.Background(), p.DB, query)
+}
+
+func (p *PostgresAdapter) GetSampleData(table string) (string, error) {
+	return GetSampleData(context.Background(), p.DB, table)
 }

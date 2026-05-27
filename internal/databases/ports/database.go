@@ -19,5 +19,9 @@ type DatabasePort interface {
 	Connect(ctx context.Context, params ConnectionParams) (DatabasePort, error)
 	ListTables(ctx context.Context) ([]types.TableItem, error)
 	GetTableColumnsByTableName(ctx context.Context, tableName string) ([]string, error)
-	GetRowsForTable(table string, queryParmas types.QueryParams) ([][]string, error)
+	GetRowsForTable(table string, queryParmas types.QueryParams) ([][]string, []string, error)
+	GetRowsColsFromQuery(query string) ([][]string, []string, error)
+	GetTableJsonSchema(tableName string) (string, error)
+	SearchTables(query string) ([]string, error)
+	GetSampleData(table string) (string, error)
 }

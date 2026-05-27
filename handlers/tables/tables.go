@@ -1,6 +1,8 @@
 package tables
 
 import (
+	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -11,6 +13,8 @@ import (
 	viewtables "github.com/Oussamabh242/vision/views/tables"
 	"github.com/jmoiron/sqlx"
 )
+
+var emptyGrid = viewtables.GridModel{}
 
 type TablesHandler struct {
 	Logger  *slog.Logger
@@ -39,6 +43,7 @@ func (th *TablesHandler) Register() {
 	th.Mux.Handle("GET /connections/{slug}", th.HandleTablesPage())
 	th.Mux.Handle("GET /connections/{slug}/tables", th.HandleTablesPage())
 	th.Mux.Handle("GET /connections/{slug}/tables/{table}", th.HandleTablesPage())
+	th.Mux.Handle("POST /connections/{slug}/query", th.HandleQueryResults())
 }
 
 func (th *TablesHandler) HandleTablesPage() http.HandlerFunc {
@@ -49,9 +54,15 @@ func (th *TablesHandler) HandleTablesPage() http.HandlerFunc {
 		if err != nil {
 			th.Logger.Error("failed to get connection", "slug", slug, "err", err)
 			http.Error(w, "connection not found", http.StatusNotFound)
+
 			return
 		}
-		th.Manager.Connect(conn)
+		err = th.Manager.Connect(conn)
+		if err != nil {
+			th.Logger.Error("failed to connect to database", "slug", slug, "err", err)
+			http.Error(w, "failed to connect to database", http.StatusInternalServerError)
+			return
+		}
 		tables, err := th.Manager.ListTables(slug)
 		if err != nil {
 			th.Logger.Error("failed to list tables", "slug", slug, "err", err)
@@ -70,29 +81,20 @@ func (th *TablesHandler) HandleTablesPage() http.HandlerFunc {
 			activeTable = tables[0].Name
 		}
 
-		cols, err := th.Manager.GetTableColumnsByTableName(slug, activeTable)
-		if err != nil {
-			th.Logger.Error("failed to get table columns", "slug", slug, "table", activeTable, "err", err)
-			http.Error(w, "failed to get table columns", http.StatusInternalServerError)
-			return
-		}
+		// cols, err := th.Manager.GetTableColumnsByTableName(slug, activeTable)
+		// if err != nil {
+		// 	th.Logger.Error("failed to get table columns", "slug", slug, "table", activeTable, "err", err)
+		// 	http.Error(w, "failed to get table columns", http.StatusInternalServerError)
+		// 	return
+		// }
 
 		sort := strings.TrimSpace(r.URL.Query().Get("sort"))
-		if sort == "" {
-			sort = cols[0]
-		}
 		dir := strings.TrimSpace(r.URL.Query().Get("dir"))
-		// if dir != "asc" && dir != "desc" {
-		// 	dir = "asc"
-		// }
 		if dir == "" {
 			dir = "asc"
 		}
 
-		page := intFromQuery(r, "page", 1)
-		if page < 1 {
-			page = 1
-		}
+		page := max(intFromQuery(r, "page", 1), 1)
 		size := intFromQuery(r, "size", 25)
 		if size < 5 {
 			size = 5
@@ -106,7 +108,7 @@ func (th *TablesHandler) HandleTablesPage() http.HandlerFunc {
 			Page: page,
 			Size: size,
 		}
-		rows, err := th.Manager.GetRowsForTable(slug, activeTable, qp)
+		rows, cols, err := th.Manager.GetRowsForTable(slug, activeTable, qp)
 		if err != nil {
 			th.Logger.Error("failed to get rows for table", "slug", slug, "table", activeTable, "err", err)
 			http.Error(w, "failed to get rows for table", http.StatusInternalServerError)
@@ -141,6 +143,48 @@ func (th *TablesHandler) HandleTablesPage() http.HandlerFunc {
 			http.Error(w, "internal server error", http.StatusInternalServerError)
 			return
 		}
+	}
+}
+
+func (th *TablesHandler) HandleQueryResults() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+
+		fmt.Println("handling query results")
+		err := r.ParseForm()
+		if err != nil {
+			renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, err.Error())
+			return
+		}
+
+		query := r.Form.Get("query")
+		slug := r.PathValue("slug")
+
+		rows, cols, err := th.Manager.GetRowsColsFromQuery(slug, query)
+
+		if err != nil {
+			th.Logger.Error("failed to get rows and cols from query", "slug", slug, "query", query, "err", err)
+			renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, err.Error())
+			return
+		}
+
+		grid := dummyGrid("Query Results", "", "", 1, 25, cols, rows, len(rows))
+
+		renderSqlResultComponent(r.Context(), th.Logger, w, grid, "")
+		// component := viewtables.QueryResult(grid, "Something is wrong", "")
+		// if err := component.Render(r.Context(), w); err != nil {
+		// 	th.Logger.Error("render error", "err", err)
+		// 	http.Error(w, "internal server error", http.StatusInternalServerError)
+		// 	return
+		// }
+
+	}
+}
+func renderSqlResultComponent(ctx context.Context, logger *slog.Logger, w http.ResponseWriter, grid viewtables.GridModel, errMsg string) {
+	component := viewtables.QueryResult(grid, errMsg, "")
+	if err := component.Render(ctx, w); err != nil {
+		logger.Error("render error: %v", "err", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
 	}
 }
 

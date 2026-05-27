@@ -40,13 +40,104 @@ templ Page(slug string, connTitle string, tables []types.TableItem, activeTable 
 						<button class="btn btn-ghost btn-sm">Refresh</button>
 					</div>
 				</header>
+				<div class="bg-base-100 border-b border-base-300 px-4 pt-2">
+					<div role="tablist" aria-label="Data view tabs" class="tabs tabs-bordered">
+						<button
+							type="button"
+							id="tab-data"
+							class="tab tab-active font-semibold border-b-4 border-primary"
+							data-view-tab="data"
+							hx-on:click="this.classList.add('tab-active','border-primary'); this.classList.remove('border-transparent'); document.getElementById('tab-sql').classList.remove('tab-active','border-primary'); document.getElementById('tab-sql').classList.add('border-transparent'); document.getElementById('data-view').classList.remove('opacity-0','translate-y-1','pointer-events-none'); document.getElementById('data-view').classList.add('opacity-100','translate-y-0'); document.getElementById('sql-view').classList.remove('opacity-100','translate-y-0'); document.getElementById('sql-view').classList.add('opacity-0','translate-y-1','pointer-events-none');"
+						>Data</button>
+						<button
+							type="button"
+							id="tab-sql"
+							class="tab font-semibold border-b-4 border-transparent"
+							data-view-tab="sql"
+							hx-on:click="this.classList.add('tab-active','border-primary'); this.classList.remove('border-transparent'); document.getElementById('tab-data').classList.remove('tab-active','border-primary'); document.getElementById('tab-data').classList.add('border-transparent'); document.getElementById('sql-view').classList.remove('opacity-0','translate-y-1','pointer-events-none'); document.getElementById('sql-view').classList.add('opacity-100','translate-y-0'); document.getElementById('data-view').classList.remove('opacity-100','translate-y-0'); document.getElementById('data-view').classList.add('opacity-0','translate-y-1','pointer-events-none');"
+						>SQL Editor</button>
+					</div>
+				</div>
 				<!-- Main region -->
-				<div class="flex-1 min-h-0 overflow-hidden">
-					<div id="data-grid" class="h-full min-h-0">
-						@Grid(slug, grid)
+				<div class="flex-1 min-h-0 overflow-hidden relative">
+					<div id="data-view" class="absolute inset-0 h-full min-h-0 overflow-hidden transition-all duration-200 ease-out opacity-100 translate-y-0">
+						<div id="data-grid" class="h-full min-h-0">
+							@Grid(slug, grid)
+						</div>
+					</div>
+					<div id="sql-view" class="absolute inset-0 h-full min-h-0 overflow-auto bg-base-100 transition-all duration-200 ease-out opacity-0 translate-y-1 pointer-events-none">
+						<div class="p-4 md:p-6 h-full">
+							<div class="grid grid-cols-1 gap-4 h-full auto-rows-min">
+								<div class="card bg-base-200 border border-base-300">
+									<div class="card-body gap-3">
+										<div class="flex flex-wrap items-center justify-between gap-2">
+											<h2 class="card-title text-base">Run SQL Query</h2>
+										</div>
+										<form
+											id="sql-runner-form"
+											class="space-y-3"
+											hx-post={ fmt.Sprintf("/connections/%s/query", slug) }
+											hx-target="#sql-results"
+											hx-swap="innerHTML"
+											hx-indicator="#sql-loading"
+										>
+											<input type="hidden" name="table" value={ activeTable }/>
+											<textarea
+												name="query"
+												class="textarea textarea-bordered w-full min-h-48 font-mono text-sm"
+												placeholder={ fmt.Sprintf("SELECT * FROM %s LIMIT 100;", activeTable) }
+											></textarea>
+											<div class="flex flex-wrap items-center gap-2">
+												<button type="submit" class="btn btn-primary btn-sm">Run query</button>
+												<button type="reset" class="btn btn-ghost btn-sm" data-sql-reset>Clear</button>
+												<div id="sql-loading" class="htmx-indicator">
+													<span class="loading loading-spinner loading-sm"></span>
+												</div>
+												<p class="text-xs opacity-60">Tip: press Ctrl/Cmd + Enter to run.</p>
+											</div>
+										</form>
+									</div>
+								</div>
+								<div class="card bg-base-100 border border-base-300 min-h-64">
+									<div class="card-body">
+										<h3 class="font-semibold">Results</h3>
+										<div id="sql-results" class="overflow-auto">
+											<div class="alert alert-info text-sm">
+												<span>Query output will appear here.</span>
+											</div>
+										</div>
+									</div>
+								</div>
+							</div>
+						</div>
 					</div>
 				</div>
 			</div>
+			<script>
+				(function () {
+					var form = document.getElementById('sql-runner-form');
+					if (!form) return;
+
+					form.addEventListener('keydown', function (e) {
+						if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+							e.preventDefault();
+							if (window.htmx) {
+								window.htmx.trigger(form, 'submit');
+							} else {
+								form.submit();
+							}
+						}
+					});
+
+					var clearBtn = form.querySelector('[data-sql-reset]');
+					var results = document.getElementById('sql-results');
+					if (clearBtn && results) {
+						clearBtn.addEventListener('click', function () {
+							results.innerHTML = '<div class="alert alert-info text-sm"><span>Query output will appear here.</span></div>';
+						});
+					}
+				})();
+			</script>
 			<div class="drawer-side">
 				<label for="tables-drawer" aria-label="Close sidebar" class="drawer-overlay"></label>
 				@Sidebar(slug, connTitle, tables, activeTable, false)

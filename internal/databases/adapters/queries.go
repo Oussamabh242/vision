@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
@@ -48,25 +49,40 @@ func PostgresGetTableColumnsByTableName(ctx context.Context, db sqlx.DB, tableNa
 	return columns, err
 }
 
+func PostgresGetColumnsFromQueryRows(ctx context.Context, db sqlx.DB, rows *sql.Rows) ([]string, error) {
+	return rows.Columns()
+}
+
 var postgresGetRowsForTable = `
 SELECT *
 FROM "%s"
-ORDER BY "%s" %s 
+ORDER BY %s %s 
 LIMIT %d
 OFFSET %d;
 `
 
-func PostgresGetRowsForTable(ctx context.Context, db sqlx.DB, tableName string, queryParams types.QueryParams) ([][]string, error) {
+// returns rows, columns, error
+func PostgresGetRowsForTable(ctx context.Context, db sqlx.DB, tableName string, queryParams types.QueryParams) ([][]string, []string, error) {
 	offset := (queryParams.Page - 1) * queryParams.Size
+	if queryParams.Sort == "" {
+		queryParams.Sort = "1"
+	} else {
+		queryParams.Sort = fmt.Sprintf(`"%s"`, queryParams.Sort)
+	}
+
 	query := fmt.Sprintf(postgresGetRowsForTable, tableName, queryParams.Sort, queryParams.Dir, queryParams.Size, offset)
+	return GetRowsColumnsFromQueryString(ctx, db, query)
+}
+
+func GetRowsColumnsFromQueryString(ctx context.Context, db sqlx.DB, query string) ([][]string, []string, error) {
 	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 	columns, err := rows.Columns()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	colCount := len(columns)
 	var result [][]string
@@ -77,7 +93,7 @@ func PostgresGetRowsForTable(ctx context.Context, db sqlx.DB, tableName string, 
 			values[i] = &v
 		}
 		if err := rows.Scan(values...); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		row := make([]string, colCount)
@@ -94,7 +110,7 @@ func PostgresGetRowsForTable(ctx context.Context, db sqlx.DB, tableName string, 
 
 	}
 
-	return result, err
+	return result, columns, err
 }
 
 func strigify(val any) string {
@@ -118,4 +134,72 @@ func strigify(val any) string {
 	}
 
 	return fmt.Sprintf("%v", val)
+}
+
+func GetTableJsonSchema(ctx context.Context, db *sqlx.DB, tableName string) (string, error) {
+	var schema string
+	err := db.QueryRow(tableSchema, tableName).Scan(&schema)
+	return schema, err
+}
+
+func SearchTables(ctx context.Context, db *sqlx.DB, query string) ([]string, error) {
+	var tables []string
+
+	sqlQuery := `
+        SELECT table_name
+        FROM information_schema.tables 
+        WHERE table_schema = 'public'
+        AND (
+            table_name ILIKE '%' || $1 || '%'
+            OR EXISTS (
+                SELECT 1 FROM information_schema.columns c
+                WHERE c.table_name = tables.table_name
+                AND c.table_schema = 'public'
+                AND c.column_name ILIKE '%' || $1 || '%'
+            )
+        )
+        ORDER BY table_name
+        LIMIT 10;
+    `
+
+	err := db.SelectContext(ctx, &tables, sqlQuery, query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to search tables: %w", err)
+	}
+
+	return tables, nil
+}
+
+func GetSampleData(ctx context.Context, db *sqlx.DB, table string) (string, error) {
+	var sampleData string
+
+	// First, create the function if it doesn't exist
+	createFunc := `
+        CREATE OR REPLACE FUNCTION get_sample_rows(table_name text)
+        RETURNS jsonb AS $$
+        DECLARE
+            result jsonb;
+        BEGIN
+            EXECUTE format('
+                SELECT COALESCE(jsonb_agg(row_to_json(t)), ''[]''::jsonb)
+                FROM (SELECT * FROM %I LIMIT 3) t
+            ', table_name) INTO result;
+            RETURN result;
+        END;
+        $$ LANGUAGE plpgsql;
+    `
+
+	_, err := db.ExecContext(ctx, createFunc)
+	if err != nil {
+		return "", fmt.Errorf("failed to create function: %w", err)
+	}
+
+	// Then call the function
+	query := `SELECT get_sample_rows($1::text)`
+	err = db.QueryRowContext(ctx, query, table).Scan(&sampleData)
+	if err != nil {
+		return "", fmt.Errorf("failed to get sample data: %w", err)
+	}
+
+	return sampleData, nil
 }

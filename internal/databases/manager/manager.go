@@ -89,11 +89,47 @@ func (m *Manager) GetTableColumnsByTableName(slug string, tableName string) ([]s
 	return conn.GetTableColumnsByTableName(context.Background(), tableName)
 }
 
-func (m *Manager) GetRowsForTable(slug string, tableName string, queryParams types.QueryParams) ([][]string, error) {
+func (m *Manager) GetRowsForTable(slug string, tableName string, queryParams types.QueryParams) ([][]string, []string, error) {
+	conn, ok := m.connections[slug]
+	if !ok {
+		return nil, nil, errors.New("Connection not found")
+	}
+
+	return conn.GetRowsForTable(tableName, queryParams)
+}
+
+func (m *Manager) GetRowsColsFromQuery(slug string, query string) ([][]string, []string, error) {
+	conn, ok := m.connections[slug]
+	if !ok {
+		return nil, nil, errors.New("Connection not found")
+	}
+
+	return conn.GetRowsColsFromQuery(query)
+}
+
+func (m *Manager) GetTableJsonSchema(slug string, tableName string) (string, error) {
+	conn, ok := m.connections[slug]
+	if !ok {
+		return "", errors.New("Connection not found")
+	}
+
+	return conn.GetTableJsonSchema(tableName)
+}
+
+func (m *Manager) SearchTables(slug string, query string) ([]string, error) {
 	conn, ok := m.connections[slug]
 	if !ok {
 		return nil, errors.New("Connection not found")
 	}
 
-	return conn.GetRowsForTable(tableName, queryParams)
+	return conn.SearchTables(query)
+}
+
+func (m *Manager) GetSampleData(slug string, tableName string) (string, error) {
+	conn, ok := m.connections[slug]
+	if !ok {
+		return "", errors.New("Connection not found")
+	}
+
+	return conn.GetSampleData(tableName)
 }

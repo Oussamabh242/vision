@@ -39,4 +39,3 @@ func (hep *HandlersEntryPoint) Init() {
 	tablesHandler := tables.NewTablesHandler(hep.Logger, hep.DB, hep.Mux, hep.Manager)
 	tablesHandler.Register()
 }
-

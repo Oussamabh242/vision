@@ -1,0 +1,58 @@
+package tables
+
+import "strconv"
+
+templ QueryResult(grid GridModel, errMsg string, message string) {
+	if errMsg != "" {
+		<div class="alert alert-error text-sm">
+			<span>{ errMsg }</span>
+		</div>
+	} else if message != "" {
+		<div class="alert alert-success text-sm">
+			<span>{ message }</span>
+		</div>
+	} else {
+		<div class="space-y-3">
+			<div class="text-xs opacity-70">
+				{ strconv.Itoa(len(grid.Rows)) } row(s)
+			</div>
+			<div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
+				<table class="table table-zebra table-sm">
+					<thead>
+						<tr>
+							for _, col := range grid.Columns {
+								<th class="whitespace-nowrap">{ col }</th>
+							}
+						</tr>
+					</thead>
+					<tbody>
+						if len(grid.Columns) == 0 {
+							<tr>
+								<td>
+									<div class="py-8 text-center text-sm opacity-70">No columns in result.</div>
+								</td>
+							</tr>
+						} else if len(grid.Rows) == 0 {
+							<tr>
+								<td colspan={ strconv.Itoa(len(grid.Columns)) }>
+									<div class="py-10 text-center">
+										<p class="font-medium">No rows</p>
+										<p class="text-sm opacity-60">Query executed successfully.</p>
+									</div>
+								</td>
+							</tr>
+						} else {
+							for _, row := range grid.Rows {
+								<tr>
+									for _, cell := range row {
+										<td class="whitespace-nowrap">{ cell }</td>
+									}
+								</tr>
+							}
+						}
+					</tbody>
+				</table>
+			</div>
+		</div>
+	}
+}
