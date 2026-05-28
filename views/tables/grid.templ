@@ -18,31 +18,17 @@ templ Grid(slug string, grid GridModel) {
 	<div class="drawer drawer-end h-full min-h-0">
 		<input id="row-drawer" type="checkbox" class="drawer-toggle"/>
 		<div class="drawer-content h-full min-h-0 flex flex-col min-w-0">
-			<div class="px-4 py-3 border-b border-base-300 bg-base-100">
-				<div class="flex flex-wrap items-center gap-2">
-					<div class="min-w-0 flex-1">
-						<h1 class="text-lg font-semibold truncate">{ grid.Table }</h1>
-						<p class="text-xs opacity-60">
-							{ fmt.Sprintf("%d rows", grid.Total) }
-						</p>
+			//<div class="px-4 py-3 border-b border-base-300 bg-base-100 h-6">
+			/* <div class="flex items-start justify-between gap-3">
+					<p class="text-xs opacity-60">
+						//		{ fmt.Sprintf("%d rows", grid.Total) }
+					</p>
+					<div id="grid-loading" class="htmx-indicator mt-1">
+						<span class="loading loading-spinner loading-sm"></span>
 					</div>
-					<div class="flex items-center gap-2">
-						<div id="grid-loading" class="htmx-indicator">
-							<span class="loading loading-spinner loading-sm"></span>
-						</div>
-						<label class="input input-bordered input-sm flex items-center gap-2">
-							<svg class="w-4 h-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-							</svg>
-							<input class="grow" type="text" placeholder="Filter (soon)" disabled/>
-						</label>
-						<div class="join">
-							<button class="btn btn-sm join-item btn-ghost" disabled>Export</button>
-							<button class="btn btn-sm join-item btn-ghost" disabled>Schema</button>
-						</div>
-					</div>
-				</div>
-			</div>
+				</div> */
+			@DataGridWorkbench(grid)
+			//</div>
 			<div class="flex-1 min-h-0 overflow-auto">
 				<div class="p-4">
 					<div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
@@ -92,8 +78,8 @@ templ Grid(slug string, grid GridModel) {
 		</div>
 		@RowEditorDrawer(slug, grid)
 	</div>
-
 	@RowEditorScript()
+	@DataGridWorkbenchScript()
 }
 
 templ SortHeaderLink(slug string, grid GridModel, col string) {

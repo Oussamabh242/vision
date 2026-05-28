@@ -1,0 +1,147 @@
+package tables
+
+import (
+	"fmt"
+
+	"github.com/Oussamabh242/vision/internal/databases/types"
+	"github.com/Oussamabh242/vision/views"
+)
+
+templ SQLPage(slug string, connTitle string, tables []types.TableItem, activeTable string) {
+	@views.Layout(connTitle + " — SQL Editor") {
+		<div class="drawer lg:drawer-open h-screen overflow-hidden bg-base-100">
+			<input id="tables-drawer" type="checkbox" class="drawer-toggle"/>
+			<div class="drawer-content flex flex-col h-full min-h-0 min-w-0 overflow-hidden">
+				<header class="navbar bg-base-100 border-b border-base-300">
+					<div class="flex-none lg:hidden">
+						<label for="tables-drawer" class="btn btn-ghost btn-square" aria-label="Open tables sidebar">
+							<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+							</svg>
+						</label>
+					</div>
+					<div class="flex-1 min-w-0">
+						<div class="breadcrumbs text-sm">
+							<ul>
+								<li><a href="/">Home</a></li>
+								<li><a href={ templ.URL(fmt.Sprintf("/connections/%s", slug)) }>{ connTitle }</a></li>
+								<li><span class="font-medium">SQL Editor</span></li>
+							</ul>
+						</div>
+					</div>
+					<div class="flex-none">
+						<a class="btn btn-ghost btn-sm" href={ templ.URL(fmt.Sprintf("/connections/%s/tables/%s", slug, activeTable)) }>Back to table</a>
+					</div>
+				</header>
+				<div class="flex-1 min-h-0 overflow-auto bg-base-100">
+					<div class="p-4 md:p-6 h-full">
+						<div class="grid grid-cols-1 gap-4 h-full auto-rows-min">
+							<div class="card bg-base-200 border border-base-300">
+								<div class="card-body gap-3">
+									<div class="flex flex-wrap items-center justify-between gap-2">
+										<h2 class="card-title text-base">Run SQL Query</h2>
+									</div>
+
+									<div class="rounded-box border border-base-300 bg-base-100 p-3 space-y-2">
+										<p class="text-sm font-medium">AI SQL Generator</p>
+										<form
+											id="sql-generate-form"
+											class="flex flex-col sm:flex-row gap-2"
+											hx-post={ fmt.Sprintf("/connections/%s/query/generate", slug) }
+											hx-target="#sql-query-input"
+											hx-swap="innerHTML"
+											hx-indicator="#sql-generate-loading"
+										>
+											<input type="hidden" name="table" value={ activeTable }/>
+											<input
+												id="ai-query-prompt"
+												type="text"
+												name="prompt"
+												class="input input-bordered w-full"
+												placeholder={ fmt.Sprintf("e.g. top 20 rows from %s ordered by newest", activeTable) }
+											/>
+											<button type="submit" class="btn btn-secondary btn-sm">Generate</button>
+											<div id="sql-generate-loading" class="htmx-indicator self-center">
+												<span class="loading loading-spinner loading-sm"></span>
+											</div>
+										</form>
+										<p class="text-xs opacity-60">Describe what you need, generate SQL, then review and run it.</p>
+									</div>
+
+									<form
+										id="sql-runner-form"
+										class="space-y-3"
+										hx-post={ fmt.Sprintf("/connections/%s/query", slug) }
+										hx-target="#sql-results"
+										hx-swap="innerHTML"
+										hx-indicator="#sql-loading"
+									>
+										<input type="hidden" name="table" value={ activeTable }/>
+										<textarea
+											id="sql-query-input"
+											name="query"
+											class="textarea textarea-bordered w-full min-h-48 font-mono text-sm"
+											placeholder={ fmt.Sprintf("SELECT * FROM %s LIMIT 100;", activeTable) }
+										></textarea>
+										<div class="flex flex-wrap items-center gap-2">
+											<button type="submit" class="btn btn-primary btn-sm">Run query</button>
+											<button type="reset" class="btn btn-ghost btn-sm" data-sql-reset>Clear</button>
+											<div id="sql-loading" class="htmx-indicator">
+												<span class="loading loading-spinner loading-sm"></span>
+											</div>
+											<p class="text-xs opacity-60">Tip: press Ctrl/Cmd + Enter to run.</p>
+										</div>
+									</form>
+								</div>
+							</div>
+							<div class="card bg-base-100 border border-base-300 min-h-64">
+								<div class="card-body">
+									<h3 class="font-semibold">Results</h3>
+									<div id="sql-results" class="overflow-auto">
+										<div class="alert alert-info text-sm">
+											<span>Query output will appear here.</span>
+										</div>
+									</div>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+			<div class="drawer-side">
+				<label for="tables-drawer" aria-label="Close sidebar" class="drawer-overlay"></label>
+				@Sidebar(slug, connTitle, tables, activeTable, false)
+			</div>
+		</div>
+
+		@SQLPageScript()
+	}
+}
+
+templ SQLPageScript() {
+	<script>
+		(function () {
+			var form = document.getElementById('sql-runner-form');
+			if (!form) return;
+
+			form.addEventListener('keydown', function (e) {
+				if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+					e.preventDefault();
+					if (window.htmx) {
+						window.htmx.trigger(form, 'submit');
+					} else {
+						form.submit();
+					}
+				}
+			});
+
+			var clearBtn = form.querySelector('[data-sql-reset]');
+			var results = document.getElementById('sql-results');
+			if (clearBtn && results) {
+				clearBtn.addEventListener('click', function () {
+					results.innerHTML = '<div class="alert alert-info text-sm"><span>Query output will appear here.</span></div>';
+				});
+			}
+		})();
+	</script>
+}

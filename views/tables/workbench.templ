@@ -1,0 +1,272 @@
+package tables
+
+templ DataGridWorkbench(grid GridModel) {
+	<div id="data-grid-workbench" class="relative z-20 mt-3">
+		<div class="rounded-box border border-base-300 bg-base-200/70 p-2.5">
+			<div class="flex flex-wrap items-center gap-2">
+				<button type="button" class="btn btn-sm h-8 min-h-8 px-3 btn-ghost border border-base-300 bg-base-100/80" data-workbench-btn="filters">
+					Filters
+					<span id="dg-filters-count" class="badge badge-warning badge-sm">None</span>
+				</button>
+				<button type="button" class="btn btn-sm h-8 min-h-8 px-3 btn-ghost border border-base-300 bg-base-100/80" data-workbench-btn="fields">
+					Fields
+					<span id="dg-fields-count" class="badge badge-ghost badge-sm">All</span>
+				</button>
+				<button type="button" class="btn btn-sm h-8 min-h-8 px-3 btn-ghost border border-base-300 bg-base-100/80" data-workbench-btn="showing">
+					Showing
+					<span id="dg-showing-count" class="badge badge-ghost badge-sm">{ len(grid.Rows) } of { len(grid.Rows) }</span>
+				</button>
+				<div class="ml-auto">
+					<button type="button" class="btn btn-sm h-8 min-h-8 px-3 btn-primary/90" disabled>Add record</button>
+				</div>
+			</div>
+		</div>
+
+		<div id="dg-workbench-popover" class="hidden absolute left-0 right-0 top-full mt-2 rounded-box border border-base-300 bg-base-100 shadow-2xl p-3 max-h-[60vh] overflow-auto">
+			<div id="workbench-panel-filters" class="hidden space-y-2">
+				<div id="dg-filter-rows" class="space-y-2"></div>
+				<div class="flex items-center gap-3 pt-1">
+					<button type="button" id="dg-add-filter" class="btn btn-sm h-8 min-h-8 px-3 btn-primary">+ Add a new filter</button>
+					<button type="button" id="dg-clear-filters" class="link link-hover text-sm">Clear all</button>
+				</div>
+			</div>
+
+			<div id="workbench-panel-fields" class="hidden space-y-2">
+				<div class="flex items-center justify-between gap-2">
+					<p class="text-sm font-medium">Visible fields</p>
+					<div class="join">
+						<button type="button" class="btn btn-xs join-item" id="dg-fields-all">All</button>
+						<button type="button" class="btn btn-xs join-item" id="dg-fields-none">None</button>
+					</div>
+				</div>
+				<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
+					for _, col := range grid.Columns {
+						<label class="label cursor-pointer justify-start gap-2 rounded-md border border-base-300 px-3 py-2">
+							<input type="checkbox" class="checkbox checkbox-sm dg-field-toggle" data-col={ col } checked/>
+							<span class="label-text text-xs font-mono">{ col }</span>
+						</label>
+					}
+				</div>
+			</div>
+
+			<div id="workbench-panel-showing" class="hidden">
+				<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+					<label class="form-control">
+						<div class="label py-1"><span class="label-text text-xs">skip</span></div>
+						<input id="dg-skip" type="number" min="0" value="0" class="input input-bordered input-sm"/>
+					</label>
+					<label class="form-control">
+						<div class="label py-1"><span class="label-text text-xs">take</span></div>
+						<input id="dg-take" type="number" min="1" value={ grid.Size } class="input input-bordered input-sm"/>
+					</label>
+				</div>
+			</div>
+		</div>
+
+		<template id="dg-filter-template">
+			<div class="dg-filter-row grid grid-cols-12 gap-2 items-center">
+				<select class="select select-bordered select-sm col-span-12 sm:col-span-2 dg-filter-join">
+					<option value="where">where</option>
+					<option value="and">and</option>
+					<option value="or">or</option>
+				</select>
+				<select class="select select-bordered select-sm col-span-12 sm:col-span-3 dg-filter-col">
+					for _, col := range grid.Columns {
+						<option value={ col }>{ col }</option>
+					}
+				</select>
+				<select class="select select-bordered select-sm col-span-12 sm:col-span-2 dg-filter-op">
+					<option value="equals">equals</option>
+					<option value="in">in</option>
+					<option value="lt">lt</option>
+					<option value="lte">lte</option>
+					<option value="gt">gt</option>
+					<option value="gte">gte</option>
+				</select>
+				<input type="text" class="input input-bordered input-sm col-span-12 sm:col-span-4 dg-filter-value" placeholder="enter value..."/>
+				<button type="button" class="btn btn-ghost btn-sm col-span-12 sm:col-span-1 dg-remove-filter">✕</button>
+			</div>
+		</template>
+	</div>
+}
+
+templ DataGridWorkbenchScript() {
+	<script>
+		(function () {
+			function initGridWorkbench() {
+				var root = document.getElementById('data-grid-workbench');
+				var table = document.getElementById('grid-table');
+				if (!root || !table || root.dataset.bound === '1') return;
+				root.dataset.bound = '1';
+
+				var popover = document.getElementById('dg-workbench-popover');
+				var panels = {
+					filters: document.getElementById('workbench-panel-filters'),
+					fields: document.getElementById('workbench-panel-fields'),
+					showing: document.getElementById('workbench-panel-showing'),
+				};
+				var btns = root.querySelectorAll('[data-workbench-btn]');
+				var active = '';
+
+				function renderPanelState() {
+					var hasActive = !!active;
+					if (popover) popover.classList.toggle('hidden', !hasActive);
+
+					Object.keys(panels).forEach(function (k) {
+						if (!panels[k]) return;
+						panels[k].classList.toggle('hidden', active !== k);
+					});
+
+					btns.forEach(function (btn) {
+						var key = btn.getAttribute('data-workbench-btn');
+						if (key === active) {
+							btn.classList.add('btn-warning', 'text-warning-content', 'border-warning/50');
+							btn.classList.remove('btn-ghost');
+						} else {
+							btn.classList.remove('btn-warning', 'text-warning-content', 'border-warning/50');
+							btn.classList.add('btn-ghost');
+						}
+					});
+				}
+
+				btns.forEach(function (btn) {
+					btn.addEventListener('click', function () {
+						var key = btn.getAttribute('data-workbench-btn') || '';
+						active = active === key ? '' : key;
+						renderPanelState();
+					});
+				});
+
+				document.addEventListener('click', function (e) {
+					if (!root.contains(e.target)) {
+						active = '';
+						renderPanelState();
+					}
+				});
+
+				document.addEventListener('keydown', function (e) {
+					if (e.key === 'Escape') {
+						active = '';
+						renderPanelState();
+					}
+				});
+
+				var filterRows = document.getElementById('dg-filter-rows');
+				var filterTemplate = document.getElementById('dg-filter-template');
+				var addFilterBtn = document.getElementById('dg-add-filter');
+				var clearFilterBtn = document.getElementById('dg-clear-filters');
+				var filterCount = document.getElementById('dg-filters-count');
+
+				function refreshFilterCount() {
+					if (!filterRows || !filterCount) return;
+					var n = filterRows.querySelectorAll('.dg-filter-row').length;
+					filterCount.textContent = n === 0 ? 'None' : String(n);
+				}
+
+				function addFilterRow(joinValue) {
+					if (!filterRows || !filterTemplate) return;
+					var frag = filterTemplate.content.cloneNode(true);
+					var row = frag.querySelector('.dg-filter-row');
+					if (!row) return;
+					var joinSel = row.querySelector('.dg-filter-join');
+					if (joinSel && joinValue) joinSel.value = joinValue;
+					var removeBtn = row.querySelector('.dg-remove-filter');
+					if (removeBtn) {
+						removeBtn.addEventListener('click', function () {
+							row.remove();
+							refreshFilterCount();
+						});
+					}
+					filterRows.appendChild(frag);
+
+					var rows = filterRows.querySelectorAll('.dg-filter-row');
+					rows.forEach(function (r, idx) {
+						var sel = r.querySelector('.dg-filter-join');
+						if (!sel) return;
+						if (idx === 0) {
+							sel.value = 'where';
+							sel.setAttribute('disabled', 'true');
+						} else {
+							sel.removeAttribute('disabled');
+						}
+					});
+					refreshFilterCount();
+				}
+
+				if (addFilterBtn) {
+					addFilterBtn.addEventListener('click', function () {
+						addFilterRow('and');
+					});
+				}
+				if (clearFilterBtn && filterRows) {
+					clearFilterBtn.addEventListener('click', function () {
+						filterRows.innerHTML = '';
+						refreshFilterCount();
+					});
+				}
+				refreshFilterCount();
+
+				var fieldToggles = Array.prototype.slice.call(root.querySelectorAll('.dg-field-toggle'));
+				var fieldsAllBtn = document.getElementById('dg-fields-all');
+				var fieldsNoneBtn = document.getElementById('dg-fields-none');
+				var fieldsCount = document.getElementById('dg-fields-count');
+
+				function applyFieldVisibility() {
+					var selected = {};
+					fieldToggles.forEach(function (t) {
+						selected[t.getAttribute('data-col') || ''] = !!t.checked;
+					});
+
+					var headers = table.querySelectorAll('thead th[data-col]');
+					headers.forEach(function (th, idx) {
+						var col = th.getAttribute('data-col') || '';
+						var visible = !!selected[col];
+						th.style.display = visible ? '' : 'none';
+
+						Array.prototype.forEach.call(table.querySelectorAll('tbody tr'), function (tr) {
+							var tds = tr.querySelectorAll('td');
+							var cell = tds[idx + 1];
+							if (cell) cell.style.display = visible ? '' : 'none';
+						});
+					});
+
+					if (fieldsCount) {
+						var selectedCount = fieldToggles.filter(function (t) { return t.checked; }).length;
+						var total = fieldToggles.length;
+						fieldsCount.textContent = selectedCount === total ? 'All' : (String(selectedCount) + ' of ' + String(total));
+					}
+				}
+
+				fieldToggles.forEach(function (t) { t.addEventListener('change', applyFieldVisibility); });
+				if (fieldsAllBtn) fieldsAllBtn.addEventListener('click', function () { fieldToggles.forEach(function (t) { t.checked = true; }); applyFieldVisibility(); });
+				if (fieldsNoneBtn) fieldsNoneBtn.addEventListener('click', function () { fieldToggles.forEach(function (t) { t.checked = false; }); applyFieldVisibility(); });
+				applyFieldVisibility();
+
+				var skipInput = document.getElementById('dg-skip');
+				var takeInput = document.getElementById('dg-take');
+				var showingCount = document.getElementById('dg-showing-count');
+				function refreshShowingSummary() {
+					if (!showingCount) return;
+					var skip = (skipInput && skipInput.value) ? skipInput.value : '0';
+					var take = (takeInput && takeInput.value) ? takeInput.value : '0';
+					showingCount.textContent = 'skip ' + skip + ', take ' + take;
+				}
+				if (skipInput) skipInput.addEventListener('input', refreshShowingSummary);
+				if (takeInput) takeInput.addEventListener('input', refreshShowingSummary);
+				refreshShowingSummary();
+
+				renderPanelState();
+			}
+
+			if (!window.__visionInitGridWorkbench) {
+				window.__visionInitGridWorkbench = initGridWorkbench;
+				document.body.addEventListener('htmx:afterSwap', function (evt) {
+					if (evt && evt.target && evt.target.id === 'data-grid') {
+						window.__visionInitGridWorkbench();
+					}
+				});
+			}
+			window.__visionInitGridWorkbench();
+		})();
+	</script>
+}

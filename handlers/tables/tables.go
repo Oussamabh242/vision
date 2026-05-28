@@ -48,6 +48,7 @@ func (th *TablesHandler) Register() {
 	th.Mux.Handle("GET /connections/{slug}", th.HandleTablesPage())
 	th.Mux.Handle("GET /connections/{slug}/tables", th.HandleTablesPage())
 	th.Mux.Handle("GET /connections/{slug}/tables/{table}", th.HandleTablesPage())
+	th.Mux.Handle("GET /connections/{slug}/sql", th.HandleSQLPage())
 	th.Mux.Handle("POST /connections/{slug}/query", th.HandleQueryResults())
 	th.Mux.Handle("POST /connections/{slug}/query/generate", th.HandleGenerateSqlFromUserInput())
 	th.Mux.Handle("POST /connections/{slug}/tables/{table}/update", th.HandleUpdateCell())
@@ -123,6 +124,31 @@ func (th *TablesHandler) HandleTablesPage() http.HandlerFunc {
 		}
 
 		component := viewtables.Page(slug, "Connection: "+slug, tables, activeTable, grid)
+		if err := component.Render(r.Context(), w); err != nil {
+			th.Logger.Error("render error", "err", err)
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+			return
+		}
+	}
+}
+
+func (th *TablesHandler) HandleSQLPage() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		slug := r.PathValue("slug")
+
+		tables, err := th.Manager.ListTables(slug)
+		if err != nil {
+			th.Logger.Error("failed to list tables", "slug", slug, "err", err)
+			http.Error(w, "failed to list tables", http.StatusInternalServerError)
+			return
+		}
+
+		activeTable := strings.TrimSpace(r.URL.Query().Get("table"))
+		if activeTable == "" && len(tables) > 0 {
+			activeTable = tables[0].Name
+		}
+
+		component := viewtables.SQLPage(slug, "Connection: "+slug, tables, activeTable)
 		if err := component.Render(r.Context(), w); err != nil {
 			th.Logger.Error("render error", "err", err)
 			http.Error(w, "internal server error", http.StatusInternalServerError)

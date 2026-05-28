@@ -24,7 +24,8 @@ func (t SearchTablesTool) Name() string {
 
 func (t SearchTablesTool) Description() string {
 	return `Search tables for a connected database.
-Input must be a JSON object: {"slug":"<connection-slug>","query":"<natural language or keyword>"}.
+	Input must be a JSON object: {"slug":"<connection-slug>","query":"<natural language or keyword>"}.
+	The slug field is required. The query field is optional: pass an empty string to list tables broadly.
 Returns a JSON object with matched table names, for example: {"tables":["users","orders"]}.
 Use this tool first when you need to discover which table to inspect.`
 }
@@ -69,8 +70,7 @@ func parseSearchTablesArgs(args string) (slug string, query string, err error) {
 	if strings.TrimSpace(slug) == "" {
 		return "", "", errors.New("search_tables: missing required field 'slug'")
 	}
-	if strings.TrimSpace(query) == "" {
-		return "", "", errors.New("search_tables: missing required field 'query'")
-	}
-	return slug, query, nil
+
+	// query is intentionally optional; empty string means broad listing.
+	return slug, strings.TrimSpace(query), nil
 }

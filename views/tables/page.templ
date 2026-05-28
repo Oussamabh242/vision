@@ -12,8 +12,7 @@ templ Page(slug string, connTitle string, tables []types.TableItem, activeTable 
 		<div class="drawer lg:drawer-open h-screen overflow-hidden bg-base-100">
 			<input id="tables-drawer" type="checkbox" class="drawer-toggle"/>
 			<div class="drawer-content flex flex-col h-full min-h-0 min-w-0 overflow-hidden">
-				<!-- Top bar -->
-				<header class="navbar bg-base-100 border-b border-base-300">
+				<header class="navbar h-12 min-h-0 px-3 bg-base-100 border-b border-base-300">
 					<div class="flex-none lg:hidden">
 						<label for="tables-drawer" class="btn btn-ghost btn-square" aria-label="Open tables sidebar">
 							<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -22,17 +21,10 @@ templ Page(slug string, connTitle string, tables []types.TableItem, activeTable 
 						</label>
 					</div>
 					<div class="flex-1 min-w-0">
-						<div class="breadcrumbs text-sm">
+						<div class="breadcrumbs text-xs">
 							<ul>
-								<li>
-									<a href="/">Home</a>
-								</li>
-								<li>
-									<a href={ templ.URL(fmt.Sprintf("/connections/%s", slug)) }>{ connTitle }</a>
-								</li>
-								<li>
-									<span class="font-medium">{ activeTable }</span>
-								</li>
+								<li><a href={ templ.URL(fmt.Sprintf("/connections/%s", slug)) }>{ connTitle }</a></li>
+								<li><span class="font-medium">{ activeTable }</span></li>
 							</ul>
 						</div>
 					</div>
@@ -40,146 +32,14 @@ templ Page(slug string, connTitle string, tables []types.TableItem, activeTable 
 						<button class="btn btn-ghost btn-sm">Refresh</button>
 					</div>
 				</header>
-				<div class="bg-base-100 border-b border-base-300 px-4 pt-2">
-					<div role="tablist" aria-label="Data view tabs" class="tabs tabs-bordered">
-						<button
-							type="button"
-							id="tab-data"
-							class="tab tab-active font-semibold border-b-4 border-primary"
-							data-view-tab="data"
-							hx-on:click="this.classList.add('tab-active','border-primary'); this.classList.remove('border-transparent'); document.getElementById('tab-sql').classList.remove('tab-active','border-primary'); document.getElementById('tab-sql').classList.add('border-transparent'); document.getElementById('data-view').classList.remove('opacity-0','translate-y-1','pointer-events-none'); document.getElementById('data-view').classList.add('opacity-100','translate-y-0'); document.getElementById('sql-view').classList.remove('opacity-100','translate-y-0'); document.getElementById('sql-view').classList.add('opacity-0','translate-y-1','pointer-events-none');"
-						>Data</button>
-						<button
-							type="button"
-							id="tab-sql"
-							class="tab font-semibold border-b-4 border-transparent"
-							data-view-tab="sql"
-							hx-on:click="this.classList.add('tab-active','border-primary'); this.classList.remove('border-transparent'); document.getElementById('tab-data').classList.remove('tab-active','border-primary'); document.getElementById('tab-data').classList.add('border-transparent'); document.getElementById('sql-view').classList.remove('opacity-0','translate-y-1','pointer-events-none'); document.getElementById('sql-view').classList.add('opacity-100','translate-y-0'); document.getElementById('data-view').classList.remove('opacity-100','translate-y-0'); document.getElementById('data-view').classList.add('opacity-0','translate-y-1','pointer-events-none');"
-						>SQL Editor</button>
-					</div>
-				</div>
-				<!-- Main region -->
-				<div class="flex-1 min-h-0 overflow-hidden relative">
-					<div id="data-view" class="absolute inset-0 h-full min-h-0 overflow-hidden transition-all duration-200 ease-out opacity-100 translate-y-0">
-						<div class="h-full min-h-0 flex flex-col p-4 md:p-6 gap-3">
-							<div class="rounded-box border border-primary/40 bg-primary/10 px-3 py-2 shadow-[0_0_18px_rgba(59,130,246,0.35)] animate-pulse">
-								<div class="flex flex-wrap items-center justify-between gap-2">
-									<p class="text-sm font-medium">✨ Try AI SQL Builder — turn plain English into SQL in one click.</p>
-									<button
-										type="button"
-										class="btn btn-primary btn-xs"
-										hx-on:click="document.getElementById('tab-sql').classList.add('tab-active','border-primary'); document.getElementById('tab-sql').classList.remove('border-transparent'); document.getElementById('tab-data').classList.remove('tab-active','border-primary'); document.getElementById('tab-data').classList.add('border-transparent'); document.getElementById('sql-view').classList.remove('opacity-0','translate-y-1','pointer-events-none'); document.getElementById('sql-view').classList.add('opacity-100','translate-y-0'); document.getElementById('data-view').classList.remove('opacity-100','translate-y-0'); document.getElementById('data-view').classList.add('opacity-0','translate-y-1','pointer-events-none'); setTimeout(function(){ var aiInput = document.getElementById('ai-query-prompt'); if (aiInput) aiInput.focus(); }, 120);"
-									>
-										Try now
-									</button>
-								</div>
-							</div>
-							<div id="data-grid" class="flex-1 min-h-0 overflow-hidden">
-								@Grid(slug, grid)
-							</div>
-						</div>
-					</div>
-					<div id="sql-view" class="absolute inset-0 h-full min-h-0 overflow-auto bg-base-100 transition-all duration-200 ease-out opacity-0 translate-y-1 pointer-events-none">
-						<div class="p-4 md:p-6 h-full">
-							<div class="grid grid-cols-1 gap-4 h-full auto-rows-min">
-								<div class="card bg-base-200 border border-base-300">
-									<div class="card-body gap-3">
-										<div class="flex flex-wrap items-center justify-between gap-2">
-											<h2 class="card-title text-base">Run SQL Query</h2>
-										</div>
-
-										<div class="rounded-box border border-base-300 bg-base-100 p-3 space-y-2">
-											<p class="text-sm font-medium">AI SQL Generator</p>
-											<form
-												id="sql-generate-form"
-												class="flex flex-col sm:flex-row gap-2"
-												hx-post={ fmt.Sprintf("/connections/%s/query/generate", slug) }
-												hx-target="#sql-query-input"
-												hx-swap="innerHTML"
-												hx-indicator="#sql-generate-loading"
-											>
-												<input type="hidden" name="table" value={ activeTable }/>
-												<input
-													id="ai-query-prompt"
-													type="text"
-													name="prompt"
-													class="input input-bordered w-full"
-													placeholder={ fmt.Sprintf("e.g. top 20 rows from %s ordered by newest", activeTable) }
-												/>
-												<button type="submit" class="btn btn-secondary btn-sm">Generate</button>
-												<div id="sql-generate-loading" class="htmx-indicator self-center">
-													<span class="loading loading-spinner loading-sm"></span>
-												</div>
-											</form>
-											<p class="text-xs opacity-60">Describe what you need, generate SQL, then review and run it.</p>
-										</div>
-
-										<form
-											id="sql-runner-form"
-											class="space-y-3"
-											hx-post={ fmt.Sprintf("/connections/%s/query", slug) }
-											hx-target="#sql-results"
-											hx-swap="innerHTML"
-											hx-indicator="#sql-loading"
-										>
-											<input type="hidden" name="table" value={ activeTable }/>
-											<textarea
-												id="sql-query-input"
-												name="query"
-												class="textarea textarea-bordered w-full min-h-48 font-mono text-sm"
-												placeholder={ fmt.Sprintf("SELECT * FROM %s LIMIT 100;", activeTable) }
-											></textarea>
-											<div class="flex flex-wrap items-center gap-2">
-												<button type="submit" class="btn btn-primary btn-sm">Run query</button>
-												<button type="reset" class="btn btn-ghost btn-sm" data-sql-reset>Clear</button>
-												<div id="sql-loading" class="htmx-indicator">
-													<span class="loading loading-spinner loading-sm"></span>
-												</div>
-												<p class="text-xs opacity-60">Tip: press Ctrl/Cmd + Enter to run.</p>
-											</div>
-										</form>
-									</div>
-								</div>
-								<div class="card bg-base-100 border border-base-300 min-h-64">
-									<div class="card-body">
-										<h3 class="font-semibold">Results</h3>
-										<div id="sql-results" class="overflow-auto">
-											<div class="alert alert-info text-sm">
-												<span>Query output will appear here.</span>
-											</div>
-										</div>
-									</div>
-								</div>
-							</div>
+				<div class="flex-1 min-h-0 overflow-hidden">
+					<div class="h-full min-h-0 flex flex-col p-4 md:p-6">
+						<div id="data-grid" class="flex-1 min-h-0 overflow-hidden">
+							@Grid(slug, grid)
 						</div>
 					</div>
 				</div>
 			</div>
-			<script>
-				(function () {
-					var form = document.getElementById('sql-runner-form');
-					if (!form) return;
-
-					form.addEventListener('keydown', function (e) {
-						if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-							e.preventDefault();
-							if (window.htmx) {
-								window.htmx.trigger(form, 'submit');
-							} else {
-								form.submit();
-							}
-						}
-					});
-
-					var clearBtn = form.querySelector('[data-sql-reset]');
-					var results = document.getElementById('sql-results');
-					if (clearBtn && results) {
-						clearBtn.addEventListener('click', function () {
-							results.innerHTML = '<div class="alert alert-info text-sm"><span>Query output will appear here.</span></div>';
-						});
-					}
-				})();
-			</script>
 			<div class="drawer-side">
 				<label for="tables-drawer" aria-label="Close sidebar" class="drawer-overlay"></label>
 				@Sidebar(slug, connTitle, tables, activeTable, false)
