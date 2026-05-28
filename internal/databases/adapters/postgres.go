@@ -3,6 +3,9 @@ package adapters
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/Oussamabh242/vision/internal/databases/ports"
 	"github.com/Oussamabh242/vision/internal/databases/types"
@@ -82,4 +85,49 @@ func (p *PostgresAdapter) SearchTables(query string) ([]string, error) {
 
 func (p *PostgresAdapter) GetSampleData(table string) (string, error) {
 	return GetSampleData(context.Background(), p.DB, table)
+}
+
+func (p *PostgresAdapter) CreateRow(table string, cols []string, data []string) error {
+	colTypes, err := GetDBColumnTypes(context.Background(), p.DB, table)
+	if err != nil {
+		return err
+	}
+
+	fmt.Println("col types", colTypes)
+
+	values := make([]any, len(data))
+	placeholders := []string{}
+	for i, strVal := range data {
+		dbType, ok := colTypes[cols[i]]
+		if !ok {
+			return fmt.Errorf("column %s not found in table %s", cols[i], table)
+		}
+		val, err := convertToType(strVal, dbType)
+		if err != nil {
+			return fmt.Errorf("failed to convert value for column %s: %w", cols[i], err)
+		}
+		values[i] = val
+		placeholders = append(placeholders, fmt.Sprintf("$%d", i+1))
+	}
+
+	query := fmt.Sprintf(`INSERT INTO "%s" (%s) VALUES (%s);`, table, strings.Join(cols, ", "), strings.Join(placeholders, ", "))
+
+	_, err = p.DB.Exec(query, values...)
+	return err
+
+}
+
+func convertToType(strVal, dbType string) (any, error) {
+	switch strings.ToUpper(dbType) {
+	case "INT", "INTEGER", "BIGINT", "SMALLINT", "INT4":
+		return strconv.ParseInt(strVal, 10, 64)
+	case "FLOAT", "DOUBLE", "REAL":
+		return strconv.ParseFloat(strVal, 64)
+	case "BOOLEAN", "BOOL":
+		return strconv.ParseBool(strVal)
+	case "TIMESTAMP", "DATETIME":
+		return time.Parse(time.RFC3339, strVal)
+	default:
+		return strVal, nil // treat as string
+	}
 }

@@ -90,90 +90,10 @@ templ Grid(slug string, grid GridModel) {
 				@Pagination(slug, grid)
 			</div>
 		</div>
-		<div class="drawer-side z-40">
-			<label for="row-drawer" aria-label="Close" class="drawer-overlay"></label>
-			<aside class="w-[28rem] max-w-[90vw] h-full bg-base-100 border-l border-base-300 flex flex-col">
-				<div class="px-4 py-3 border-b border-base-300 flex items-center justify-between gap-3">
-					<div class="min-w-0">
-						<p class="text-xs opacity-60">Row</p>
-						<p id="row-drawer-title" class="font-semibold truncate">Details</p>
-					</div>
-					<label for="row-drawer" class="btn btn-ghost btn-sm">Close</label>
-				</div>
-				<div class="flex-1 overflow-y-auto p-4">
-					<div id="row-drawer-fields" class="space-y-3"></div>
-				</div>
-				<div class="px-4 py-3 border-t border-base-300 bg-base-100">
-					<button class="btn btn-primary btn-sm w-full" disabled>Save (soon)</button>
-				</div>
-			</aside>
-		</div>
+		@RowEditorDrawer(slug, grid)
 	</div>
 
-	<script>
-		(function () {
-			function el(tag, attrs) {
-				var node = document.createElement(tag);
-				if (attrs) {
-					for (var k in attrs) {
-						if (!Object.prototype.hasOwnProperty.call(attrs, k)) continue;
-						if (k === 'text') node.textContent = attrs[k];
-						else node.setAttribute(k, attrs[k]);
-					}
-				}
-				return node;
-			}
-
-			function buildField(name, value) {
-				var wrapper = el('div', { class: 'border-b border-base-300 pb-3' });
-				wrapper.appendChild(el('div', { class: 'text-xs opacity-70', text: name }));
-				if (value && value.length > 120) {
-					var ta = el('textarea', { class: 'textarea textarea-bordered textarea-sm w-full mt-2', rows: '3', readonly: 'true' });
-					ta.value = value;
-					wrapper.appendChild(ta);
-					return wrapper;
-				}
-				var input = el('input', { class: 'input input-bordered input-sm w-full mt-2', type: 'text', readonly: 'true' });
-				input.value = value || '';
-				wrapper.appendChild(input);
-				return wrapper;
-			}
-
-			var drawerToggle = document.getElementById('row-drawer');
-			var table = document.getElementById('grid-table');
-			if (!drawerToggle || !table) return;
-
-			var title = document.getElementById('row-drawer-title');
-			var fields = document.getElementById('row-drawer-fields');
-			if (!title || !fields) return;
-
-			table.addEventListener('click', function (e) {
-				var btn = e.target && e.target.closest ? e.target.closest('[data-row-open]') : null;
-				if (!btn) return;
-
-				var tr = btn.closest('tr');
-				if (!tr) return;
-
-				var idx = tr.getAttribute('data-row-index') || '';
-				title.textContent = idx !== '' ? ('Row ' + (parseInt(idx, 10) + 1)) : 'Row Details';
-
-				// Clear existing fields
-				fields.textContent = '';
-
-				var colThs = table.querySelectorAll('thead th[data-col]');
-				var tds = tr.querySelectorAll('td');
-				// First cell is the action column.
-				for (var i = 0; i < colThs.length; i++) {
-					var colName = colThs[i].getAttribute('data-col') || ('Column ' + (i + 1));
-					var cell = tds[i + 1];
-					var value = cell ? (cell.textContent || '').trim() : '';
-					fields.appendChild(buildField(colName, value));
-				}
-
-				drawerToggle.checked = true;
-			});
-		})();
-	</script>
+	@RowEditorScript()
 }
 
 templ SortHeaderLink(slug string, grid GridModel, col string) {

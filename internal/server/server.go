@@ -46,7 +46,7 @@ func NewServer(logger *slog.Logger, db *sqlx.DB, env *env.Env) *Server {
 	srv.Mux = mux
 	srv.DB = db
 
-	mgr := manager.NewManager(logger)
+	mgr := manager.NewManager(logger, db)
 
 	llm, err := ai.ConnectToLLM(
 		env.BaseURL,

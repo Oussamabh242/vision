@@ -24,4 +24,5 @@ type DatabasePort interface {
 	GetTableJsonSchema(tableName string) (string, error)
 	SearchTables(query string) ([]string, error)
 	GetSampleData(table string) (string, error)
+	CreateRow(table string, cols []string, data []string) error
 }

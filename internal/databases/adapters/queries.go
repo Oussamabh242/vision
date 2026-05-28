@@ -81,9 +81,22 @@ func GetRowsColumnsFromQueryString(ctx context.Context, db sqlx.DB, query string
 	}
 	defer rows.Close()
 	columns, err := rows.Columns()
+
 	if err != nil {
 		return nil, nil, err
 	}
+
+	colTypes, err := rows.ColumnTypes()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	result2 := make(map[string]string)
+	for _, ct := range colTypes {
+		result2[ct.Name()] = ct.DatabaseTypeName()
+	}
+
+	fmt.Println("column types:", result2)
 	colCount := len(columns)
 	var result [][]string
 	for rows.Next() {
@@ -202,4 +215,30 @@ func GetSampleData(ctx context.Context, db *sqlx.DB, table string) (string, erro
 	}
 
 	return sampleData, nil
+}
+
+func GetDBColumnTypes(ctx context.Context, db *sqlx.DB, tableName string) (map[string]string, error) {
+	colTypes := make(map[string]string)
+	query := `
+				SELECT *
+				FROM "%s"
+				LIMIT 0;
+				`
+	rows, err := db.QueryContext(ctx, fmt.Sprintf(query, tableName))
+	if err != nil {
+		return nil, fmt.Errorf("failed to get column types: %w", err)
+	}
+	defer rows.Close()
+
+	columnTypes, err := rows.ColumnTypes()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get column types: %w", err)
+	}
+
+	for _, ct := range columnTypes {
+		colTypes[ct.Name()] = ct.DatabaseTypeName()
+	}
+
+	return colTypes, nil
+
 }

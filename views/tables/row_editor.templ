@@ -1,0 +1,111 @@
+package tables
+
+import "fmt"
+
+templ RowEditorDrawer(slug string, grid GridModel) {
+	<div class="drawer-side z-40">
+		<label for="row-drawer" aria-label="Close" class="drawer-overlay"></label>
+		<aside class="w-[28rem] max-w-[90vw] h-screen max-h-screen bg-base-100 border-l border-base-300 flex flex-col overflow-hidden">
+			<div class="px-4 py-3 border-b border-base-300 flex items-center justify-between gap-3">
+				<div class="min-w-0">
+					<p class="text-xs opacity-60">Row</p>
+					<p id="row-drawer-title" class="font-semibold truncate">Details</p>
+				</div>
+				<div class="flex items-center gap-2">
+					<button type="submit" form="row-edit-form" class="btn btn-primary btn-sm">Update</button>
+					<div id="row-update-loading" class="htmx-indicator">
+						<span class="loading loading-spinner loading-sm"></span>
+					</div>
+					<label for="row-drawer" class="btn btn-ghost btn-sm">Close</label>
+				</div>
+			</div>
+			<div class="px-4 py-2 border-b border-base-300 text-xs opacity-70" id="row-update-status">Edit fields then click update.</div>
+			<form
+				id="row-edit-form"
+				class="flex-1 min-h-0 overflow-y-auto p-4 space-y-3"
+				hx-post={ fmt.Sprintf("/connections/%s/tables/%s/update", slug, grid.Table) }
+				hx-target="#row-update-status"
+				hx-swap="innerHTML"
+				hx-indicator="#row-update-loading"
+			>
+				<input type="hidden" name="table" value={ grid.Table }/>
+				<input id="row-edit-index" type="hidden" name="row_index" value=""/>
+				<div id="row-drawer-fields" class="space-y-3"></div>
+			</form>
+		</aside>
+	</div>
+}
+
+templ RowEditorScript() {
+	<script>
+		(function () {
+			function el(tag, attrs) {
+				var node = document.createElement(tag);
+				if (attrs) {
+					for (var k in attrs) {
+						if (!Object.prototype.hasOwnProperty.call(attrs, k)) continue;
+						if (k === 'text') node.textContent = attrs[k];
+						else node.setAttribute(k, attrs[k]);
+					}
+				}
+				return node;
+			}
+
+			function buildField(name, value, idx) {
+				var wrapper = el('div', { class: 'border-b border-base-300 pb-3' });
+				wrapper.appendChild(el('div', { class: 'text-xs opacity-70', text: name }));
+
+				var colInput = el('input', { type: 'hidden', name: 'columns[]' });
+				colInput.value = name;
+				wrapper.appendChild(colInput);
+
+				if (value && value.length > 120) {
+					var ta = el('textarea', { class: 'textarea textarea-bordered textarea-sm w-full mt-2 font-mono', rows: '3', name: 'values[]', 'data-field-index': String(idx) });
+					ta.value = value;
+					wrapper.appendChild(ta);
+					return wrapper;
+				}
+				var input = el('input', { class: 'input input-bordered input-sm w-full mt-2', type: 'text', name: 'values[]', 'data-field-index': String(idx) });
+				input.value = value || '';
+				wrapper.appendChild(input);
+				return wrapper;
+			}
+
+			var drawerToggle = document.getElementById('row-drawer');
+			var table = document.getElementById('grid-table');
+			if (!drawerToggle || !table) return;
+
+			var title = document.getElementById('row-drawer-title');
+			var fields = document.getElementById('row-drawer-fields');
+			var rowIndexInput = document.getElementById('row-edit-index');
+			var status = document.getElementById('row-update-status');
+			if (!title || !fields || !rowIndexInput) return;
+
+			table.addEventListener('click', function (e) {
+				var btn = e.target && e.target.closest ? e.target.closest('[data-row-open]') : null;
+				if (!btn) return;
+
+				var tr = btn.closest('tr');
+				if (!tr) return;
+
+				var idx = tr.getAttribute('data-row-index') || '';
+				title.textContent = idx !== '' ? ('Row ' + (parseInt(idx, 10) + 1)) : 'Row Details';
+				rowIndexInput.value = idx;
+				if (status) status.textContent = 'Edit fields then click update.';
+
+				fields.textContent = '';
+
+				var colThs = table.querySelectorAll('thead th[data-col]');
+				var tds = tr.querySelectorAll('td');
+				for (var i = 0; i < colThs.length; i++) {
+					var colName = colThs[i].getAttribute('data-col') || ('Column ' + (i + 1));
+					var cell = tds[i + 1];
+					var value = cell ? (cell.textContent || '').trim() : '';
+					fields.appendChild(buildField(colName, value, i));
+				}
+
+				drawerToggle.checked = true;
+			});
+		})();
+	</script>
+}

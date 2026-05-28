@@ -9,6 +9,8 @@ import (
 	"github.com/Oussamabh242/vision/internal/databases/adapters"
 	"github.com/Oussamabh242/vision/internal/databases/ports"
 	"github.com/Oussamabh242/vision/internal/databases/types"
+	"github.com/Oussamabh242/vision/internal/datasource"
+	"github.com/jmoiron/sqlx"
 )
 
 var (
@@ -19,13 +21,15 @@ var (
 type Manager struct {
 	Logger      *slog.Logger
 	connections map[string]ports.DatabasePort
+	DB          *sqlx.DB
 }
 
-func NewManager(logger *slog.Logger) *Manager {
+func NewManager(logger *slog.Logger, db *sqlx.DB) *Manager {
 	mp := map[string]ports.DatabasePort{}
 	return &Manager{
 		connections: mp,
 		Logger:      logger,
+		DB:          db,
 	}
 }
 
@@ -71,65 +75,100 @@ func (m *Manager) Connect(db shared.DatabaseConn) error {
 	return nil
 }
 
-func (m *Manager) ListTables(slug string) ([]types.TableItem, error) {
-	conn, ok := m.connections[slug]
-	if !ok {
+func (m *Manager) GetConnectionOrConnect(slug string) (ports.DatabasePort, error) {
+	db, ok := m.connections[slug]
+	if ok {
+		return db, nil
+	}
+
+	conn, err := datasource.GetConnectionByIdQuery(m.DB, slug)
+
+	if err != nil {
 		return nil, errors.New("Connection not found")
+	}
+
+	err = m.Connect(conn)
+
+	if err != nil {
+		return nil, err
+	}
+
+	db, _ = m.connections[slug]
+	return db, nil
+}
+
+func (m *Manager) ListTables(slug string) ([]types.TableItem, error) {
+	// conn, ok := m.connections[slug]
+	// if !ok {
+	// 	return nil, errors.New("Connection not found")
+	// }
+	conn, err := m.GetConnectionOrConnect(slug)
+	if err != nil {
+		return nil, err
 	}
 
 	return conn.ListTables(context.Background())
 }
 
 func (m *Manager) GetTableColumnsByTableName(slug string, tableName string) ([]string, error) {
-	conn, ok := m.connections[slug]
-	if !ok {
-		return nil, errors.New("Connection not found")
+	conn, err := m.GetConnectionOrConnect(slug)
+	if err != nil {
+		return nil, err
 	}
 
 	return conn.GetTableColumnsByTableName(context.Background(), tableName)
 }
 
 func (m *Manager) GetRowsForTable(slug string, tableName string, queryParams types.QueryParams) ([][]string, []string, error) {
-	conn, ok := m.connections[slug]
-	if !ok {
-		return nil, nil, errors.New("Connection not found")
+	conn, err := m.GetConnectionOrConnect(slug)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	return conn.GetRowsForTable(tableName, queryParams)
 }
 
 func (m *Manager) GetRowsColsFromQuery(slug string, query string) ([][]string, []string, error) {
-	conn, ok := m.connections[slug]
-	if !ok {
-		return nil, nil, errors.New("Connection not found")
+	conn, err := m.GetConnectionOrConnect(slug)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	return conn.GetRowsColsFromQuery(query)
 }
 
 func (m *Manager) GetTableJsonSchema(slug string, tableName string) (string, error) {
-	conn, ok := m.connections[slug]
-	if !ok {
-		return "", errors.New("Connection not found")
+	conn, err := m.GetConnectionOrConnect(slug)
+	if err != nil {
+		return "", err
 	}
 
 	return conn.GetTableJsonSchema(tableName)
 }
 
 func (m *Manager) SearchTables(slug string, query string) ([]string, error) {
-	conn, ok := m.connections[slug]
-	if !ok {
-		return nil, errors.New("Connection not found")
+	conn, err := m.GetConnectionOrConnect(slug)
+	if err != nil {
+		return nil, err
 	}
 
 	return conn.SearchTables(query)
 }
 
 func (m *Manager) GetSampleData(slug string, tableName string) (string, error) {
-	conn, ok := m.connections[slug]
-	if !ok {
-		return "", errors.New("Connection not found")
+	conn, err := m.GetConnectionOrConnect(slug)
+	if err != nil {
+		return "", err
 	}
 
 	return conn.GetSampleData(tableName)
+}
+
+func (m *Manager) CreateRow(slug string, tableName string, cols []string, data []string) error {
+	conn, err := m.GetConnectionOrConnect(slug)
+	if err != nil {
+		return err
+	}
+
+	return conn.CreateRow(tableName, cols, data)
 }

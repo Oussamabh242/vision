@@ -2,6 +2,7 @@ package tables
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -49,25 +50,13 @@ func (th *TablesHandler) Register() {
 	th.Mux.Handle("GET /connections/{slug}/tables/{table}", th.HandleTablesPage())
 	th.Mux.Handle("POST /connections/{slug}/query", th.HandleQueryResults())
 	th.Mux.Handle("POST /connections/{slug}/query/generate", th.HandleGenerateSqlFromUserInput())
+	th.Mux.Handle("POST /connections/{slug}/tables/{table}/update", th.HandleUpdateCell())
 }
 
 func (th *TablesHandler) HandleTablesPage() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		slug := r.PathValue("slug")
 
-		conn, err := GetConnectionByIdQuery(th.DB, slug)
-		if err != nil {
-			th.Logger.Error("failed to get connection", "slug", slug, "err", err)
-			http.Error(w, "connection not found", http.StatusNotFound)
-
-			return
-		}
-		err = th.Manager.Connect(conn)
-		if err != nil {
-			th.Logger.Error("failed to connect to database", "slug", slug, "err", err)
-			http.Error(w, "failed to connect to database", http.StatusInternalServerError)
-			return
-		}
 		tables, err := th.Manager.ListTables(slug)
 		if err != nil {
 			th.Logger.Error("failed to list tables", "slug", slug, "err", err)
@@ -75,20 +64,6 @@ func (th *TablesHandler) HandleTablesPage() http.HandlerFunc {
 			return
 		}
 
-		// fmt.Println("%%%%%%%%%%%  Now the Ai starts generating   %%%%%%%%%%")
-		//
-		// s, err := ai.BuildSQLFromNaturalLanguage(r.Context(), th.Agent, slug, "find all gouvernorates with the count of delegations")
-		// if err != nil {
-		// 	th.Logger.Error("failed to generate sql from natural language", "slug", slug, "input", "find all gouvernorates with the count of delegations", "err", err)
-		// 	http.Error(w, "failed to generate sql from natural language: "+err.Error(), http.StatusInternalServerError)
-		// 	return
-		// }
-		// fmt.Println("Generated SQL:", s)
-		//
-		// fmt.Println("%%%%%%%%%%%  Now the Ai finishs generating   %%%%%%%%%%")
-
-		// Get active table either from path or from the first
-		// restured tables list of the connection.
 		activeTable := r.PathValue("table")
 		if activeTable == "" {
 			activeTable = strings.TrimSpace(r.URL.Query().Get("table"))
@@ -97,13 +72,6 @@ func (th *TablesHandler) HandleTablesPage() http.HandlerFunc {
 		if activeTable == "" && len(tables) > 0 {
 			activeTable = tables[0].Name
 		}
-
-		// cols, err := th.Manager.GetTableColumnsByTableName(slug, activeTable)
-		// if err != nil {
-		// 	th.Logger.Error("failed to get table columns", "slug", slug, "table", activeTable, "err", err)
-		// 	http.Error(w, "failed to get table columns", http.StatusInternalServerError)
-		// 	return
-		// }
 
 		sort := strings.TrimSpace(r.URL.Query().Get("sort"))
 		dir := strings.TrimSpace(r.URL.Query().Get("dir"))
@@ -228,6 +196,35 @@ func (th *TablesHandler) HandleGenerateSqlFromUserInput() http.HandlerFunc {
 
 		w.Write([]byte(generated))
 
+	}
+}
+
+func (th *TablesHandler) HandleUpdateCell() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+
+		err := r.ParseForm()
+		if err != nil {
+			renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, err.Error(), "")
+			return
+		}
+
+		table := strings.TrimSpace(r.Form.Get("table"))
+		row_index := strings.TrimSpace(r.Form.Get("row_index"))
+		columns := r.Form["columns[]"]
+		values := r.Form["values[]"]
+
+		fmt.Println(table, row_index, columns, values)
+
+		slug := r.PathValue("slug")
+
+		err = th.Manager.CreateRow(slug, table, columns, values)
+		if err != nil {
+			th.Logger.Error("failed to update cell", "slug", slug, "table", table, "row_index", row_index, "columns", columns, "values", values, "err", err)
+			http.Error(w, "", http.StatusInternalServerError)
+			return
+		}
+
+		http.Error(w, "update cell is not implemented yet", http.StatusNotImplemented)
 	}
 }
 
