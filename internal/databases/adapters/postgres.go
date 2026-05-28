@@ -3,9 +3,7 @@ package adapters
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/Oussamabh242/vision/internal/databases/ports"
 	"github.com/Oussamabh242/vision/internal/databases/types"
@@ -72,7 +70,7 @@ func (p *PostgresAdapter) GetRowsForTable(table string, queryParmas types.QueryP
 }
 
 func (p *PostgresAdapter) GetRowsColsFromQuery(query string) ([][]string, []string, error) {
-	return GetRowsColumnsFromQueryString(context.Background(), *p.DB, query)
+	return GetRowsColumnsFromQueryString(context.Background(), *p.DB, query, nil)
 }
 
 func (p *PostgresAdapter) GetTableJsonSchema(tableName string) (string, error) {
@@ -92,8 +90,6 @@ func (p *PostgresAdapter) CreateRow(table string, cols []string, data []string) 
 	if err != nil {
 		return err
 	}
-
-	fmt.Println("col types", colTypes)
 
 	values := make([]any, len(data))
 	placeholders := []string{}
@@ -117,17 +113,64 @@ func (p *PostgresAdapter) CreateRow(table string, cols []string, data []string) 
 
 }
 
-func convertToType(strVal, dbType string) (any, error) {
-	switch strings.ToUpper(dbType) {
-	case "INT", "INTEGER", "BIGINT", "SMALLINT", "INT4":
-		return strconv.ParseInt(strVal, 10, 64)
-	case "FLOAT", "DOUBLE", "REAL":
-		return strconv.ParseFloat(strVal, 64)
-	case "BOOLEAN", "BOOL":
-		return strconv.ParseBool(strVal)
-	case "TIMESTAMP", "DATETIME":
-		return time.Parse(time.RFC3339, strVal)
-	default:
-		return strVal, nil // treat as string
+func (p *PostgresAdapter) GetRowsForTableByFilters(table string, filters types.TableFilter) ([][]string, []string, error) {
+
+	q := fmt.Sprintf(`SELECT * FROM "%s"`, table)
+
+	colTypes, err := GetDBColumnTypes(context.Background(), p.DB, table)
+	if err != nil {
+		return nil, nil, err
 	}
+
+	w, a, err := buildWhereClauseFromFilters(filters.Filters, colTypes)
+	if err != nil {
+		return nil, nil, err
+	}
+	q += w
+	if filters.Skip > 0 {
+		q += fmt.Sprintf(" OFFSET %d", filters.Skip)
+	}
+	if filters.Take > 0 {
+		q += fmt.Sprintf(" LIMIT %d", filters.Take)
+	}
+
+	r, c, err := GetRowsColumnsFromQueryString(context.Background(), *p.DB, q, a)
+
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return r, c, nil
+}
+
+func buildWhereClauseFromFilters(filters []types.Filters, colTypes map[string]string) (string, []any, error) {
+	whereClauses := []string{}
+	args := []any{}
+
+	for i, f := range filters {
+		placeholder := fmt.Sprintf("$%d", i+1)
+		op, err := convertOpToSQL(f.Op)
+		if err != nil {
+			return "", nil, err
+		}
+		col, ok := colTypes[f.Col]
+		if !ok {
+			return "", nil, fmt.Errorf("column %s not found in table", f.Col)
+		}
+		if col == "TIMESTAMP" {
+			whereClauses = append(whereClauses, fmt.Sprintf(`"%s"  >= %s`, f.Col, placeholder))
+			args = append(args, f.Value)
+			continue
+		}
+
+		whereClauses = append(whereClauses, fmt.Sprintf(`"%s" %s %s`, f.Col, op, placeholder))
+		args = append(args, f.Value)
+	}
+
+	whereClause := ""
+	if len(whereClauses) > 0 {
+		whereClause = " WHERE " + strings.Join(whereClauses, " AND ")
+	}
+
+	return whereClause, args, nil
 }

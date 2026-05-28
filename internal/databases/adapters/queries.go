@@ -71,11 +71,11 @@ func PostgresGetRowsForTable(ctx context.Context, db sqlx.DB, tableName string, 
 	}
 
 	query := fmt.Sprintf(postgresGetRowsForTable, tableName, queryParams.Sort, queryParams.Dir, queryParams.Size, offset)
-	return GetRowsColumnsFromQueryString(ctx, db, query)
+	return GetRowsColumnsFromQueryString(ctx, db, query, nil)
 }
 
-func GetRowsColumnsFromQueryString(ctx context.Context, db sqlx.DB, query string) ([][]string, []string, error) {
-	rows, err := db.QueryContext(ctx, query)
+func GetRowsColumnsFromQueryString(ctx context.Context, db sqlx.DB, query string, args []any) ([][]string, []string, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -96,7 +96,6 @@ func GetRowsColumnsFromQueryString(ctx context.Context, db sqlx.DB, query string
 		result2[ct.Name()] = ct.DatabaseTypeName()
 	}
 
-	fmt.Println("column types:", result2)
 	colCount := len(columns)
 	var result [][]string
 	for rows.Next() {

@@ -18,63 +18,8 @@ templ Grid(slug string, grid GridModel) {
 	<div class="drawer drawer-end h-full min-h-0">
 		<input id="row-drawer" type="checkbox" class="drawer-toggle"/>
 		<div class="drawer-content h-full min-h-0 flex flex-col min-w-0">
-			//<div class="px-4 py-3 border-b border-base-300 bg-base-100 h-6">
-			/* <div class="flex items-start justify-between gap-3">
-					<p class="text-xs opacity-60">
-						//		{ fmt.Sprintf("%d rows", grid.Total) }
-					</p>
-					<div id="grid-loading" class="htmx-indicator mt-1">
-						<span class="loading loading-spinner loading-sm"></span>
-					</div>
-				</div> */
-			@DataGridWorkbench(grid)
-			//</div>
-			<div class="flex-1 min-h-0 overflow-auto">
-				<div class="p-4">
-					<div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-						<table id="grid-table" class="table table-zebra table-sm">
-							<thead>
-								<tr>
-									<th class="w-0"></th>
-									for _, col := range grid.Columns {
-										<th class="whitespace-nowrap" data-col={ col }>
-											@SortHeaderLink(slug, grid, col)
-										</th>
-									}
-								</tr>
-							</thead>
-							<tbody>
-								if len(grid.Rows) == 0 {
-									<tr>
-										<td colspan={ strconv.Itoa(len(grid.Columns) + 1) }>
-											<div class="py-10 text-center">
-												<p class="font-medium">No rows</p>
-												<p class="text-sm opacity-60">Try a different page or table.</p>
-											</div>
-										</td>
-									</tr>
-								} else {
-									for i, row := range grid.Rows {
-										<tr data-row-index={ strconv.Itoa(i) }>
-											<td class="whitespace-nowrap">
-												<button type="button" class="btn btn-ghost btn-xs" data-row-open>
-													View
-												</button>
-											</td>
-											for _, cell := range row {
-												<td class="whitespace-nowrap">{ cell }</td>
-											}
-										</tr>
-									}
-								}
-							</tbody>
-						</table>
-					</div>
-				</div>
-			</div>
-			<div class="px-4 py-3 border-t border-base-300 bg-base-100">
-				@Pagination(slug, grid)
-			</div>
+			@DataGridWorkbench(slug, grid)
+			@GridTableRegion(slug, grid)
 		</div>
 		@RowEditorDrawer(slug, grid)
 	</div>
@@ -82,13 +27,66 @@ templ Grid(slug string, grid GridModel) {
 	@DataGridWorkbenchScript()
 }
 
+templ GridTableRegion(slug string, grid GridModel) {
+	<div id="grid-table-region" class="flex-1 min-h-0 flex flex-col">
+		<div class="flex-1 min-h-0 overflow-auto">
+			<div class="p-4">
+				@GridTable(slug, grid)
+			</div>
+		</div>
+		<div class="px-4 py-3 border-t border-base-300 bg-base-100">
+			@Pagination(slug, grid)
+		</div>
+	</div>
+}
+
+templ GridTable(slug string, grid GridModel) {
+	<div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
+		<table id="grid-table" class="table table-zebra table-sm">
+			<thead>
+				<tr>
+					<th class="w-0"></th>
+					for _, col := range grid.Columns {
+						<th class="whitespace-nowrap" data-col={ col }>
+							@SortHeaderLink(slug, grid, col)
+						</th>
+					}
+				</tr>
+			</thead>
+			<tbody>
+				if len(grid.Rows) == 0 {
+					<tr>
+						<td colspan={ strconv.Itoa(len(grid.Columns) + 1) }>
+							<div class="py-10 text-center">
+								<p class="font-medium">No rows</p>
+								<p class="text-sm opacity-60">Try a different page or table.</p>
+							</div>
+						</td>
+					</tr>
+				} else {
+					for i, row := range grid.Rows {
+						<tr data-row-index={ strconv.Itoa(i) }>
+							<td class="whitespace-nowrap">
+								<button type="button" class="btn btn-ghost btn-xs" data-row-open>View</button>
+							</td>
+							for _, cell := range row {
+								<td class="whitespace-nowrap">{ cell }</td>
+							}
+						</tr>
+					}
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
 templ SortHeaderLink(slug string, grid GridModel, col string) {
 	<a
 		class="inline-flex items-center gap-1 link link-hover"
 		href={ templ.URL(buildGridURL(slug, grid.Table, nextSortQuery(grid, col))) }
 		hx-get={ buildGridURL(slug, grid.Table, nextSortQuery(grid, col)) }
-		hx-target="#data-grid"
-		hx-swap="innerHTML"
+		hx-target="#grid-table-region"
+		hx-swap="outerHTML"
 		hx-push-url="true"
 		hx-indicator="#grid-loading"
 	>
@@ -122,8 +120,8 @@ templ PageBtn(slug string, grid GridModel, label string, page int, disabled bool
 		class={ "btn btn-sm join-item", templ.KV("btn-disabled", disabled) }
 		href={ templ.URL(buildGridURL(slug, grid.Table, pageQuery(grid, page))) }
 		hx-get={ buildGridURL(slug, grid.Table, pageQuery(grid, page)) }
-		hx-target="#data-grid"
-		hx-swap="innerHTML"
+		hx-target="#grid-table-region"
+		hx-swap="outerHTML"
 		hx-push-url="true"
 		hx-indicator="#grid-loading"
 		aria-disabled={ templ.KV("true", disabled) }

@@ -1,11 +1,9 @@
 package tables
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/Oussamabh242/vision/internal/ai"
@@ -52,6 +50,7 @@ func (th *TablesHandler) Register() {
 	th.Mux.Handle("POST /connections/{slug}/query", th.HandleQueryResults())
 	th.Mux.Handle("POST /connections/{slug}/query/generate", th.HandleGenerateSqlFromUserInput())
 	th.Mux.Handle("POST /connections/{slug}/tables/{table}/update", th.HandleUpdateCell())
+	th.Mux.Handle("POST /connections/{slug}/{table}/update-grid", th.HandleUpdateGridByFilters())
 }
 
 func (th *TablesHandler) HandleTablesPage() http.HandlerFunc {
@@ -254,79 +253,50 @@ func (th *TablesHandler) HandleUpdateCell() http.HandlerFunc {
 	}
 }
 
-func renderSqlResultComponent(ctx context.Context, logger *slog.Logger, w http.ResponseWriter, grid viewtables.GridModel, errMsg string, message string) {
-	component := viewtables.QueryResult(grid, errMsg, message)
-	if err := component.Render(ctx, w); err != nil {
-		logger.Error("render error: %v", "err", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
-		return
-	}
-}
+func (th *TablesHandler) HandleUpdateGridByFilters() http.HandlerFunc {
 
-func intFromQuery(r *http.Request, key string, def int) int {
-	val := strings.TrimSpace(r.URL.Query().Get(key))
-	if val == "" {
-		return def
-	}
-	n, err := strconv.Atoi(val)
-	if err != nil {
-		return def
-	}
-	return n
-}
-
-func dummyTables(_ string) []viewtables.TableItem {
-	return []viewtables.TableItem{
-		{Name: "users", Rows: 237},
-		{Name: "orders", Rows: 1240},
-		{Name: "products", Rows: 86},
-		{Name: "invoices", Rows: 312},
-		{Name: "events", Rows: 9542},
-	}
-}
-
-func dummyGrid(table, sort, dir string, page, size int, cols []string, rows [][]string, totalRows int) viewtables.GridModel {
-
-	return viewtables.GridModel{
-		Columns: cols,
-		Rows:    rows,
-		Sort:    sort,
-		Dir:     dir,
-		Page:    page,
-		Size:    size,
-		Total:   totalRows,
-		Table:   table,
-	}
-}
-
-func twoDigits(n int) string {
-	if n < 10 {
-		return "0" + strconv.Itoa(n)
-	}
-	return strconv.Itoa(n)
-}
-
-func title(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
-	return strings.ToUpper(s[:1]) + s[1:]
-}
-
-func isLikelySQL(input string) bool {
-	trimmed := strings.TrimSpace(strings.ToLower(input))
-	if trimmed == "" {
-		return false
-	}
-
-	prefixes := []string{
-		"select", "with", "insert", "update", "delete", "create", "alter", "drop", "truncate", "explain",
-	}
-	for _, p := range prefixes {
-		if strings.HasPrefix(trimmed, p+" ") || trimmed == p {
-			return true
+	return func(w http.ResponseWriter, r *http.Request) {
+		err := r.ParseForm()
+		if err != nil {
+			renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, err.Error(), "")
+			return
 		}
+
+		table := strings.TrimSpace(r.PathValue("table"))
+		slug := strings.TrimSpace(r.PathValue("slug"))
+
+		// skip := r.Form.Get("skip")
+		// take := r.Form.Get("take")
+		filters := r.Form["filters[]"]
+
+		f, err := types.ParseFilters(filters)
+		if err != nil {
+			th.Logger.Error("failed to parse filter", "slug", slug, "table", table, "filters", filters, "err", err)
+			renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, err.Error(), "")
+			return
+		}
+
+		rows, c, err := th.Manager.GetRowsForTableByFilters(slug, table, types.TableFilter{
+			Skip:    intFromForm(r, "skip", 0),
+			Take:    intFromForm(r, "take", 25),
+			Filters: f,
+		},
+		)
+
+		if err != nil {
+			th.Logger.Error("failed to get rows for table by filters", "slug", slug, "table", table, "filters", filters, "err", err)
+			renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, err.Error(), "")
+			return
+		}
+
+		grid := dummyGrid(table, "", "", 1, 25, c, rows, len(rows))
+		gridTable := viewtables.GridTableRegion("something", grid)
+
+		if err := gridTable.Render(r.Context(), w); err != nil {
+			th.Logger.Error("render error", "err", err)
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+			return
+		}
+
 	}
-	return false
 }
