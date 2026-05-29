@@ -164,6 +164,15 @@ func (m *Manager) GetSampleData(slug string, tableName string) (string, error) {
 	return conn.GetSampleData(tableName)
 }
 
+func (m *Manager) GetPrimaryKeyColumns(slug string, tableName string) ([]string, error) {
+	conn, err := m.GetConnectionOrConnect(slug)
+	if err != nil {
+		return nil, err
+	}
+
+	return conn.GetPrimaryKeyColumns(tableName)
+}
+
 func (m *Manager) CreateRow(slug string, tableName string, cols []string, data []string) error {
 	conn, err := m.GetConnectionOrConnect(slug)
 	if err != nil {
@@ -171,6 +180,24 @@ func (m *Manager) CreateRow(slug string, tableName string, cols []string, data [
 	}
 
 	return conn.CreateRow(tableName, cols, data)
+}
+
+func (m *Manager) UpdateRow(slug string, tableName string, cols []string, data []string, identity types.RowIdentity) error {
+	conn, err := m.GetConnectionOrConnect(slug)
+	if err != nil {
+		return err
+	}
+
+	return conn.UpdateRow(tableName, cols, data, identity)
+}
+
+func (m *Manager) DeleteRow(slug string, tableName string, identity types.RowIdentity) error {
+	conn, err := m.GetConnectionOrConnect(slug)
+	if err != nil {
+		return err
+	}
+
+	return conn.DeleteRow(tableName, identity)
 }
 
 func (m *Manager) GetRowsForTableByFilters(slug string, tableName string, filters types.TableFilter) ([][]string, []string, int, error) {

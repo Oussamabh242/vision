@@ -12,7 +12,8 @@ templ RowEditorDrawer(slug string, grid GridModel) {
 					<p id="row-drawer-title" class="font-semibold truncate">Details</p>
 				</div>
 				<div class="flex items-center gap-2">
-					<button type="submit" form="row-edit-form" class="btn btn-primary btn-sm">Update</button>
+					<button id="row-delete-button" type="button" class="btn btn-error btn-sm hidden">Delete</button>
+					<button id="row-submit-button" type="submit" form="row-edit-form" class="btn btn-primary btn-sm">Update</button>
 					<div id="row-update-loading" class="htmx-indicator">
 						<span class="loading loading-spinner loading-sm"></span>
 					</div>
@@ -27,8 +28,12 @@ templ RowEditorDrawer(slug string, grid GridModel) {
 				hx-target="#row-update-status"
 				hx-swap="innerHTML"
 				hx-indicator="#row-update-loading"
+				data-create-endpoint={ fmt.Sprintf("/connections/%s/tables/%s/create", slug, grid.Table) }
+				data-update-endpoint={ fmt.Sprintf("/connections/%s/tables/%s/update", slug, grid.Table) }
+				data-delete-endpoint={ fmt.Sprintf("/connections/%s/tables/%s/delete", slug, grid.Table) }
 			>
 				<input type="hidden" name="table" value={ grid.Table }/>
+				<input id="row-edit-mode" type="hidden" name="mode" value="update"/>
 				<input id="row-edit-index" type="hidden" name="row_index" value=""/>
 				<div id="row-drawer-fields" class="space-y-3"></div>
 			</form>
@@ -51,7 +56,12 @@ templ RowEditorScript() {
 				return node;
 			}
 
+			function displayValue(value) {
+				return value === 'NULL' ? '' : (value || '');
+			}
+
 			function buildField(name, value, idx) {
+				value = displayValue(value);
 				var wrapper = el('div', { class: 'border-b border-base-300 pb-3' });
 				wrapper.appendChild(el('div', { class: 'text-xs opacity-70', text: name }));
 
@@ -65,41 +75,114 @@ templ RowEditorScript() {
 					wrapper.appendChild(ta);
 					return wrapper;
 				}
-				var input = el('input', { class: 'input input-bordered input-sm w-full mt-2', type: 'text', name: 'values[]', 'data-field-index': String(idx) });
-				input.value = value || '';
+				var input = el('input', { class: 'input input-bordered input-sm w-full mt-2', type: 'text', name: 'values[]', 'data-field-index': String(idx), placeholder: 'NULL' });
+				input.value = value;
 				wrapper.appendChild(input);
 				return wrapper;
+			}
+
+			function appendPrimaryKey(fields, name, value) {
+				var colInput = el('input', { type: 'hidden', name: 'pk_columns[]' });
+				colInput.value = name;
+				fields.appendChild(colInput);
+
+				var valueInput = el('input', { type: 'hidden', name: 'pk_values[]' });
+				valueInput.value = value || '';
+				fields.appendChild(valueInput);
+			}
+
+			function setFormEndpoint(form, endpoint) {
+				form.setAttribute('hx-post', endpoint || '');
+				if (window.htmx) window.htmx.process(form);
+			}
+
+			function collectFormValues(form) {
+				var values = {};
+				var fd = new FormData(form);
+				fd.forEach(function (value, key) {
+					if (Object.prototype.hasOwnProperty.call(values, key)) {
+						if (!Array.isArray(values[key])) values[key] = [values[key]];
+						values[key].push(value);
+					} else {
+						values[key] = value;
+					}
+				});
+				return values;
+			}
+
+			function primaryKeys(table) {
+				return (table.dataset.primaryKeys || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+			}
+
+			function columnIndexByName(headers, name) {
+				for (var i = 0; i < headers.length; i++) {
+					if ((headers[i].getAttribute('data-col') || '') === name) return i;
+				}
+				return -1;
 			}
 
 			function initRowEditor() {
 				var drawerToggle = document.getElementById('row-drawer');
 				var table = document.getElementById('grid-table');
+				var createBtn = document.querySelector('[data-row-create]');
 				if (!drawerToggle || !table) return;
 				if (table.dataset.rowEditorBound === 'true') return;
 				table.dataset.rowEditorBound = 'true';
 
 				var title = document.getElementById('row-drawer-title');
 				var fields = document.getElementById('row-drawer-fields');
+				var form = document.getElementById('row-edit-form');
+				var modeInput = document.getElementById('row-edit-mode');
 				var rowIndexInput = document.getElementById('row-edit-index');
 				var status = document.getElementById('row-update-status');
-				if (!title || !fields || !rowIndexInput) return;
+				var submitBtn = document.getElementById('row-submit-button');
+				var deleteBtn = document.getElementById('row-delete-button');
+				if (!title || !fields || !form || !modeInput || !rowIndexInput || !submitBtn || !deleteBtn) return;
 
-				table.addEventListener('click', function (e) {
-					var btn = e.target && e.target.closest ? e.target.closest('[data-row-open]') : null;
-					if (!btn) return;
-
-					var tr = btn.closest('tr');
-					if (!tr) return;
-
-					var idx = tr.getAttribute('data-row-index') || '';
-					title.textContent = idx !== '' ? ('Row ' + (parseInt(idx, 10) + 1)) : 'Row Details';
-					rowIndexInput.value = idx;
-					if (status) status.textContent = 'Edit fields then click update.';
-
+				function openCreate() {
+					var colThs = table.querySelectorAll('thead th[data-col]');
+					title.textContent = 'New row';
+					modeInput.value = 'create';
+					rowIndexInput.value = '';
 					fields.textContent = '';
+					if (status) status.textContent = 'Blank fields will be sent as NULL.';
+					submitBtn.textContent = 'Create';
+					submitBtn.disabled = false;
+					deleteBtn.classList.add('hidden');
+					setFormEndpoint(form, form.dataset.createEndpoint);
 
+					for (var i = 0; i < colThs.length; i++) {
+						var colName = colThs[i].getAttribute('data-col') || ('Column ' + (i + 1));
+						fields.appendChild(buildField(colName, '', i));
+					}
+
+					drawerToggle.checked = true;
+				}
+
+				function openUpdate(tr) {
+					var idx = tr.getAttribute('data-row-index') || '';
 					var colThs = table.querySelectorAll('thead th[data-col]');
 					var tds = tr.querySelectorAll('td');
+					var pk = primaryKeys(table);
+
+					title.textContent = idx !== '' ? ('Row ' + (parseInt(idx, 10) + 1)) : 'Row Details';
+					modeInput.value = 'update';
+					rowIndexInput.value = idx;
+					fields.textContent = '';
+					submitBtn.textContent = 'Update';
+					deleteBtn.classList.remove('hidden');
+					setFormEndpoint(form, form.dataset.updateEndpoint);
+
+					if (pk.length === 0) {
+						submitBtn.disabled = true;
+						deleteBtn.disabled = true;
+						if (status) status.textContent = 'Update/delete disabled: this table has no primary key.';
+					} else {
+						submitBtn.disabled = false;
+						deleteBtn.disabled = false;
+						if (status) status.textContent = 'Edit fields then click update. Blank fields will be sent as NULL.';
+					}
+
 					for (var i = 0; i < colThs.length; i++) {
 						var colName = colThs[i].getAttribute('data-col') || ('Column ' + (i + 1));
 						var cell = tds[i + 1];
@@ -107,14 +190,49 @@ templ RowEditorScript() {
 						fields.appendChild(buildField(colName, value, i));
 					}
 
+					for (var p = 0; p < pk.length; p++) {
+						var colIdx = columnIndexByName(colThs, pk[p]);
+						if (colIdx < 0) continue;
+						var pkCell = tds[colIdx + 1];
+						appendPrimaryKey(fields, pk[p], pkCell ? (pkCell.textContent || '').trim() : '');
+					}
+
 					drawerToggle.checked = true;
+				}
+
+				if (createBtn) {
+					createBtn.onclick = openCreate;
+				}
+
+				table.addEventListener('click', function (e) {
+					var btn = e.target && e.target.closest ? e.target.closest('[data-row-open]') : null;
+					if (!btn) return;
+
+					var tr = btn.closest('tr');
+					if (!tr) return;
+					openUpdate(tr);
 				});
+
+				deleteBtn.onclick = function () {
+					if (deleteBtn.disabled) return;
+					if (!window.confirm('Delete this row?')) return;
+					if (window.htmx) {
+						window.htmx.ajax('POST', form.dataset.deleteEndpoint, {
+							source: form,
+							target: '#row-update-status',
+							swap: 'innerHTML',
+							values: collectFormValues(form),
+						});
+					}
+				};
 			}
 
 			initRowEditor();
 
 			document.body.addEventListener('htmx:afterSwap', function (evt) {
 				if (evt && evt.target && evt.target.id === 'grid-table-region') {
+					var table = document.getElementById('grid-table');
+					if (table) table.dataset.rowEditorBound = 'false';
 					initRowEditor();
 				}
 			});

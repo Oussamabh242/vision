@@ -6,9 +6,10 @@ type TableItem struct {
 }
 
 type GridModel struct {
-	Table   string
-	Columns []string
-	Rows    [][]string
+	Table       string
+	Columns     []string
+	Rows        [][]string
+	PrimaryKeys []string
 
 	Sort string
 	Dir  string

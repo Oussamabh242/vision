@@ -51,6 +51,17 @@ func makeClause(join, col, op, placeholder, colType string) (string, error) {
 	return fmt.Sprintf(` %s "%s" %s %s`, join, col, op, placeholder), nil
 }
 
+func quoteIdentifier(identifier string) string {
+	return `"` + strings.ReplaceAll(identifier, `"`, `""`) + `"`
+}
+
+func convertFormValue(strVal, dbType string) (any, error) {
+	if strings.TrimSpace(strVal) == "" {
+		return nil, nil
+	}
+	return convertToType(strVal, dbType)
+}
+
 func convertToType(strVal, dbType string) (any, error) {
 	switch strings.ToUpper(dbType) {
 	case "INT", "INTEGER", "BIGINT", "SMALLINT", "INT4":

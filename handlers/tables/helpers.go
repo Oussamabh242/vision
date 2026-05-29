@@ -54,16 +54,20 @@ func dummyTables(_ string) []viewtables.TableItem {
 }
 
 func dummyGrid(table, sort, dir string, page, size int, cols []string, rows [][]string, totalRows int) viewtables.GridModel {
+	return gridModel(table, sort, dir, page, size, cols, rows, totalRows, nil)
+}
 
+func gridModel(table, sort, dir string, page, size int, cols []string, rows [][]string, totalRows int, primaryKeys []string) viewtables.GridModel {
 	return viewtables.GridModel{
-		Columns: cols,
-		Rows:    rows,
-		Sort:    sort,
-		Dir:     dir,
-		Page:    page,
-		Size:    size,
-		Total:   totalRows,
-		Table:   table,
+		Columns:     cols,
+		Rows:        rows,
+		PrimaryKeys: primaryKeys,
+		Sort:        sort,
+		Dir:         dir,
+		Page:        page,
+		Size:        size,
+		Total:       totalRows,
+		Table:       table,
 	}
 }
 

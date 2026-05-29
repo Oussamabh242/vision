@@ -216,6 +216,25 @@ func GetSampleData(ctx context.Context, db *sqlx.DB, table string) (string, erro
 	return sampleData, nil
 }
 
+func GetPrimaryKeyColumns(ctx context.Context, db *sqlx.DB, tableName string) ([]string, error) {
+	query := `
+		SELECT kcu.column_name
+		FROM information_schema.table_constraints tc
+		JOIN information_schema.key_column_usage kcu
+			ON tc.constraint_name = kcu.constraint_name
+			AND tc.table_schema = kcu.table_schema
+			AND tc.table_name = kcu.table_name
+		WHERE tc.constraint_type = 'PRIMARY KEY'
+			AND tc.table_schema = 'public'
+			AND tc.table_name = $1
+		ORDER BY kcu.ordinal_position;
+	`
+
+	var columns []string
+	err := db.SelectContext(ctx, &columns, query, tableName)
+	return columns, err
+}
+
 func GetDBColumnTypes(ctx context.Context, db *sqlx.DB, tableName string) (map[string]string, error) {
 	colTypes := make(map[string]string)
 	query := `

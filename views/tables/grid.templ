@@ -42,7 +42,7 @@ templ GridTableRegion(slug string, grid GridModel) {
 
 templ GridTable(slug string, grid GridModel) {
 	<div class="overflow-x-auto rounded-box border border-base-300 bg-base-100">
-		<table id="grid-table" class="table table-zebra table-sm">
+		<table id="grid-table" class="table table-zebra table-sm" data-primary-keys={ strings.Join(grid.PrimaryKeys, ",") }>
 			<thead>
 				<tr>
 					<th class="w-0"></th>

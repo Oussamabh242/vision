@@ -51,7 +51,7 @@ templ DataGridWorkbench(slug string, grid GridModel) {
 						<span x-show="!isSyncing">Apply</span>
 						<span x-show="isSyncing" class="inline-flex items-center gap-1"><span class="loading loading-spinner loading-xs"></span>Saving</span>
 					</button>
-					<button type="button" class="btn btn-sm h-8 min-h-8 px-3 btn-primary/90" disabled>Add record</button>
+					<button type="button" class="btn btn-sm h-8 min-h-8 px-3 btn-primary/90" data-row-create>Add record</button>
 				</div>
 			</div>
 		</div>

@@ -34,6 +34,11 @@ type TableFilter struct {
 	Filters []Filters
 }
 
+type RowIdentity struct {
+	Columns []string
+	Values  []string
+}
+
 func ParseFilter(input string) (Filters, error) {
 	jsonStr := strings.TrimSpace(input)
 	if jsonStr == "" {

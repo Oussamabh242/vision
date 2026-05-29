@@ -48,7 +48,9 @@ func (th *TablesHandler) Register() {
 	th.Mux.Handle("GET /connections/{slug}/sql", th.HandleSQLPage())
 	th.Mux.Handle("POST /connections/{slug}/query", th.HandleQueryResults())
 	th.Mux.Handle("POST /connections/{slug}/query/generate", th.HandleGenerateSqlFromUserInput())
-	th.Mux.Handle("POST /connections/{slug}/tables/{table}/update", th.HandleUpdateCell())
+	th.Mux.Handle("POST /connections/{slug}/tables/{table}/create", th.HandleCreateRow())
+	th.Mux.Handle("POST /connections/{slug}/tables/{table}/update", th.HandleUpdateRow())
+	th.Mux.Handle("POST /connections/{slug}/tables/{table}/delete", th.HandleDeleteRow())
 	th.Mux.Handle("POST /connections/{slug}/{table}/update-grid", th.HandleUpdateGridByFilters())
 }
 
@@ -107,7 +109,13 @@ func (th *TablesHandler) HandleTablesPage() http.HandlerFunc {
 			}
 		}
 
-		grid := dummyGrid(activeTable, sort, dir, page, size, cols, rows, totalRows)
+		primaryKeys, err := th.Manager.GetPrimaryKeyColumns(slug, activeTable)
+		if err != nil {
+			th.Logger.Error("failed to get primary keys", "slug", slug, "table", activeTable, "err", err)
+			primaryKeys = []string{}
+		}
+
+		grid := gridModel(activeTable, sort, dir, page, size, cols, rows, totalRows, primaryKeys)
 
 		// If this is an HTMX request, we only return the “grid region” plus an
 		// OOB sidebar update so the active table highlight stays in sync.
@@ -223,30 +231,86 @@ func (th *TablesHandler) HandleGenerateSqlFromUserInput() http.HandlerFunc {
 	}
 }
 
-func (th *TablesHandler) HandleUpdateCell() http.HandlerFunc {
+func (th *TablesHandler) HandleCreateRow() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-
-		err := r.ParseForm()
-		if err != nil {
-			renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, err.Error(), "")
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 
-		table := strings.TrimSpace(r.Form.Get("table"))
-		row_index := strings.TrimSpace(r.Form.Get("row_index"))
+		slug := r.PathValue("slug")
+		table := strings.TrimSpace(r.PathValue("table"))
 		columns := r.Form["columns[]"]
 		values := r.Form["values[]"]
 
-		slug := r.PathValue("slug")
-
-		err = th.Manager.CreateRow(slug, table, columns, values)
-		if err != nil {
-			th.Logger.Error("failed to update cell", "slug", slug, "table", table, "row_index", row_index, "columns", columns, "values", values, "err", err)
-			http.Error(w, "", http.StatusInternalServerError)
+		if err := th.Manager.CreateRow(slug, table, columns, values); err != nil {
+			th.Logger.Error("failed to create row", "slug", slug, "table", table, "columns", columns, "values", values, "err", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 
-		http.Error(w, "update cell is not implemented yet", http.StatusNotImplemented)
+		w.Header().Set("HX-Refresh", "true")
+		_, _ = w.Write([]byte("Row created. Refreshing…"))
+	}
+}
+
+func (th *TablesHandler) HandleUpdateRow() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		slug := r.PathValue("slug")
+		table := strings.TrimSpace(r.PathValue("table"))
+		columns := r.Form["columns[]"]
+		values := r.Form["values[]"]
+		identity := types.RowIdentity{
+			Columns: r.Form["pk_columns[]"],
+			Values:  r.Form["pk_values[]"],
+		}
+		if len(identity.Columns) == 0 {
+			http.Error(w, "update is disabled because this table has no primary key", http.StatusBadRequest)
+			return
+		}
+
+		if err := th.Manager.UpdateRow(slug, table, columns, values, identity); err != nil {
+			th.Logger.Error("failed to update row", "slug", slug, "table", table, "columns", columns, "values", values, "identity", identity, "err", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		w.Header().Set("HX-Refresh", "true")
+		_, _ = w.Write([]byte("Row updated. Refreshing…"))
+	}
+}
+
+func (th *TablesHandler) HandleDeleteRow() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		slug := r.PathValue("slug")
+		table := strings.TrimSpace(r.PathValue("table"))
+		identity := types.RowIdentity{
+			Columns: r.Form["pk_columns[]"],
+			Values:  r.Form["pk_values[]"],
+		}
+		if len(identity.Columns) == 0 {
+			http.Error(w, "delete is disabled because this table has no primary key", http.StatusBadRequest)
+			return
+		}
+
+		if err := th.Manager.DeleteRow(slug, table, identity); err != nil {
+			th.Logger.Error("failed to delete row", "slug", slug, "table", table, "identity", identity, "err", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		w.Header().Set("HX-Refresh", "true")
+		_, _ = w.Write([]byte("Row deleted. Refreshing…"))
 	}
 }
 
@@ -309,7 +373,13 @@ func (th *TablesHandler) HandleUpdateGridByFilters() http.HandlerFunc {
 			return
 		}
 
-		grid := dummyGrid(table, sort, dir, page, take, c, rows, count)
+		primaryKeys, err := th.Manager.GetPrimaryKeyColumns(slug, table)
+		if err != nil {
+			th.Logger.Error("failed to get primary keys", "slug", slug, "table", table, "err", err)
+			primaryKeys = []string{}
+		}
+
+		grid := gridModel(table, sort, dir, page, take, c, rows, count, primaryKeys)
 		gridTable := viewtables.GridTableRegion(slug, grid)
 
 		if err := gridTable.Render(r.Context(), w); err != nil {
