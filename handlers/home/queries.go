@@ -8,7 +8,7 @@ import (
 var insertConnectionQuery = `
 INSERT INTO database_connections (
 	connection_name,
-	connectoin_slug,
+	connection_slug,
 	db_type,
 	host,
 	port,
@@ -47,7 +47,7 @@ func insertConnection(conn shared.DatabaseConn, db *sqlx.DB) error {
 var getAllConnectionsQuery = `
 SELECT 
 	connection_name,
-	connectoin_slug,
+	connection_slug,
 	db_type,
 	host,
 	port,

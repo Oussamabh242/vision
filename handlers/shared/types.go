@@ -17,7 +17,7 @@ const (
 
 type DatabaseConn struct {
 	ConnectionName string       `db:"connection_name" json:"connectionName"`
-	Slug           string       `db:"connectoin_slug" json:"-"`
+	Slug           string       `db:"connection_slug" json:"-"`
 	DbType         DatabaseType `db:"db_type" json:"dbType"`
 	Host           string       `db:"host" json:"host"`
 	Port           int          `db:"port" json:"port"`

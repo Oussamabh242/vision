@@ -37,9 +37,10 @@ func (hh *HomeHandler) HandleHome() http.HandlerFunc {
 
 		connections, err := getAllConnections(hh.DB)
 		if err != nil {
-			hh.Logger.Error("Error Fetching Connections", "error", err)
-			http.Error(w, "Failed to fetch connections", http.StatusInternalServerError)
-			return
+			connections = []shared.DatabaseConn{}
+			// hh.Logger.Error("Error Fetching Connections", "error", err)
+			// http.Error(w, "Failed to fetch connections", http.StatusInternalServerError)
+			// return
 		}
 
 		component := home.Home(connections)

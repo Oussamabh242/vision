@@ -22,32 +22,25 @@ func NewSQLiteDB(path string, log *slog.Logger) *sqlx.DB {
 	db.MustExec("PRAGMA foreign_keys=ON;")
 	db.MustExec("PRAGMA synchronous=NORMAL;")
 
-	// db.MustExec(`
-	// 	CREATE TABLE IF NOT EXISTS database_connections (
-	// 		connection_name VARCHAR(255) PRIMARY KEY,
-	// 		connectoin_slug VARCHAR(255) NOT NULL UNIQUE,
-	// 		db_type VARCHAR(50) NOT NULL,
-	// 		host VARCHAR(255) NOT NULL,
-	// 		port INT NOT NULL,
-	// 		username VARCHAR(255) NOT NULL,
-	// 		password VARCHAR(255) NOT NULL,
-	// 		db_name VARCHAR(255) NOT NULL,
-	// 		CHECK (port > 0 AND port < 65535)
-	// 	);
-	// `)
+	db.MustExec(`
+	CREATE TABLE IF NOT EXISTS database_connections (
+		connection_name VARCHAR(255) PRIMARY KEY,
+		connection_slug VARCHAR(255) NOT NULL UNIQUE,
+		db_type VARCHAR(50) NOT NULL,
+		host VARCHAR(255),
+		port INT,
+		username VARCHAR(255),
+		password VARCHAR(255),
+		db_name VARCHAR(255),
+		CHECK (port > 0 AND port < 65535)
+	);
+	`)
 
 	return db
 }
 
 var GetConnectionById = `
-	SELECT connection_name,
-	connectoin_slug,
-	db_type,
-	host,
-	port,
-	username,
-	password,
-	db_name from database_connections where connectoin_slug = ?;
+	SELECT * from database_connections where connection_slug = ?;
 `
 
 func GetConnectionByIdQuery(db *sqlx.DB, slug string) (shared.DatabaseConn, error) {
