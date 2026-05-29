@@ -21,9 +21,34 @@ func convertOpToSQL(op string) (string, error) {
 		return ">", nil
 	case "gte":
 		return ">=", nil
+	case "contains":
+		return "ILIKE", nil
+
 	default:
 		return "", fmt.Errorf("unsupported operator: %s", op)
 	}
+}
+
+func makeClause(join, col, op, placeholder, colType string) (string, error) {
+
+	op, err := convertOpToSQL(op)
+	if err != nil {
+		return "", err
+	}
+
+	if colType == "TIMESTAMP" {
+		return fmt.Sprintf(` %s "%s"  >= %s`, join, col, placeholder), nil
+	}
+
+	if op == "ILIKE" {
+		return fmt.Sprintf(` %s "%s" %s '%%' || %s || '%%'`, join, col, op, placeholder), nil
+	}
+
+	if op == "IN" {
+		return fmt.Sprintf(` %s "%s" %s (%s)`, join, col, op, placeholder), nil
+	}
+
+	return fmt.Sprintf(` %s "%s" %s %s`, join, col, op, placeholder), nil
 }
 
 func convertToType(strVal, dbType string) (any, error) {

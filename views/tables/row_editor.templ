@@ -71,40 +71,52 @@ templ RowEditorScript() {
 				return wrapper;
 			}
 
-			var drawerToggle = document.getElementById('row-drawer');
-			var table = document.getElementById('grid-table');
-			if (!drawerToggle || !table) return;
+			function initRowEditor() {
+				var drawerToggle = document.getElementById('row-drawer');
+				var table = document.getElementById('grid-table');
+				if (!drawerToggle || !table) return;
+				if (table.dataset.rowEditorBound === 'true') return;
+				table.dataset.rowEditorBound = 'true';
 
-			var title = document.getElementById('row-drawer-title');
-			var fields = document.getElementById('row-drawer-fields');
-			var rowIndexInput = document.getElementById('row-edit-index');
-			var status = document.getElementById('row-update-status');
-			if (!title || !fields || !rowIndexInput) return;
+				var title = document.getElementById('row-drawer-title');
+				var fields = document.getElementById('row-drawer-fields');
+				var rowIndexInput = document.getElementById('row-edit-index');
+				var status = document.getElementById('row-update-status');
+				if (!title || !fields || !rowIndexInput) return;
 
-			table.addEventListener('click', function (e) {
-				var btn = e.target && e.target.closest ? e.target.closest('[data-row-open]') : null;
-				if (!btn) return;
+				table.addEventListener('click', function (e) {
+					var btn = e.target && e.target.closest ? e.target.closest('[data-row-open]') : null;
+					if (!btn) return;
 
-				var tr = btn.closest('tr');
-				if (!tr) return;
+					var tr = btn.closest('tr');
+					if (!tr) return;
 
-				var idx = tr.getAttribute('data-row-index') || '';
-				title.textContent = idx !== '' ? ('Row ' + (parseInt(idx, 10) + 1)) : 'Row Details';
-				rowIndexInput.value = idx;
-				if (status) status.textContent = 'Edit fields then click update.';
+					var idx = tr.getAttribute('data-row-index') || '';
+					title.textContent = idx !== '' ? ('Row ' + (parseInt(idx, 10) + 1)) : 'Row Details';
+					rowIndexInput.value = idx;
+					if (status) status.textContent = 'Edit fields then click update.';
 
-				fields.textContent = '';
+					fields.textContent = '';
 
-				var colThs = table.querySelectorAll('thead th[data-col]');
-				var tds = tr.querySelectorAll('td');
-				for (var i = 0; i < colThs.length; i++) {
-					var colName = colThs[i].getAttribute('data-col') || ('Column ' + (i + 1));
-					var cell = tds[i + 1];
-					var value = cell ? (cell.textContent || '').trim() : '';
-					fields.appendChild(buildField(colName, value, i));
+					var colThs = table.querySelectorAll('thead th[data-col]');
+					var tds = tr.querySelectorAll('td');
+					for (var i = 0; i < colThs.length; i++) {
+						var colName = colThs[i].getAttribute('data-col') || ('Column ' + (i + 1));
+						var cell = tds[i + 1];
+						var value = cell ? (cell.textContent || '').trim() : '';
+						fields.appendChild(buildField(colName, value, i));
+					}
+
+					drawerToggle.checked = true;
+				});
+			}
+
+			initRowEditor();
+
+			document.body.addEventListener('htmx:afterSwap', function (evt) {
+				if (evt && evt.target && evt.target.id === 'grid-table-region') {
+					initRowEditor();
 				}
-
-				drawerToggle.checked = true;
 			});
 		})();
 	</script>

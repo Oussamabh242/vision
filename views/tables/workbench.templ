@@ -60,7 +60,6 @@ templ DataGridWorkbench(slug string, grid GridModel) {
 				<input type="hidden" name="filters[]" x-bind:value="JSON.stringify(filter)"/>
 			</template>
 		</form>
-
 		<div
 			x-cloak
 			x-show="activePanel !== ''"
@@ -93,6 +92,7 @@ templ DataGridWorkbench(slug string, grid GridModel) {
 							<select class="select select-bordered select-sm col-span-12 sm:col-span-2" x-model="filter.op">
 								<option value="equals">equals</option>
 								<option value="in">in</option>
+								<option value="contains">contains</option>
 								<option value="lt">lt</option>
 								<option value="lte">lte</option>
 								<option value="gt">gt</option>

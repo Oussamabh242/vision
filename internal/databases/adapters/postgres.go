@@ -132,6 +132,8 @@ func (p *PostgresAdapter) GetRowsForTableByFilters(table string, filters types.T
 	total += w
 	p.DB.Get(&count, total, a...)
 
+	fmt.Println(q)
+
 	if filters.Sort != "" {
 		q += fmt.Sprintf(` ORDER BY "%s"`, filters.Sort)
 		if filters.Dir != "" {
@@ -159,23 +161,45 @@ func buildWhereClauseFromFilters(filters []types.Filters, colTypes map[string]st
 	whereClauses := []string{}
 	args := []any{}
 
-	for i, f := range filters {
-		placeholder := fmt.Sprintf("$%d", i+1)
-		op, err := convertOpToSQL(f.Op)
-		if err != nil {
-			return "", nil, err
-		}
-		col, ok := colTypes[f.Col]
+	for _, f := range filters {
+		colType, ok := colTypes[f.Col]
 		if !ok {
 			return "", nil, fmt.Errorf("column %s not found in table", f.Col)
 		}
-		if col == "TIMESTAMP" {
-			whereClauses = append(whereClauses, fmt.Sprintf(` %s "%s"  >= %s`, f.Join, f.Col, placeholder))
-			args = append(args, f.Value)
+
+		if f.Op == "in" {
+			values := strings.Split(f.Value, ",")
+			placeholders := make([]string, 0, len(values))
+
+			for _, rawValue := range values {
+				value := strings.TrimSpace(rawValue)
+				if value == "" {
+					continue
+				}
+
+				convertedValue, err := convertToType(value, colType)
+				if err != nil {
+					return "", nil, fmt.Errorf("failed to convert value for column %s: %w", f.Col, err)
+				}
+
+				args = append(args, convertedValue)
+				placeholders = append(placeholders, fmt.Sprintf("$%d", len(args)))
+			}
+
+			if len(placeholders) == 0 {
+				return "", nil, fmt.Errorf("IN filter for column %s has no values", f.Col)
+			}
+
+			whereClauses = append(whereClauses, fmt.Sprintf(` %s "%s" IN (%s)`, f.Join, f.Col, strings.Join(placeholders, ", ")))
 			continue
 		}
 
-		whereClauses = append(whereClauses, fmt.Sprintf(` %s "%s" %s %s`, f.Join, f.Col, op, placeholder))
+		placeholder := fmt.Sprintf("$%d", len(args)+1)
+		clause, err := makeClause(f.Join, f.Col, f.Op, placeholder, colType)
+		if err != nil {
+			return "", nil, err
+		}
+		whereClauses = append(whereClauses, clause)
 		args = append(args, f.Value)
 	}
 
