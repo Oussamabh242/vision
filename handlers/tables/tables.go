@@ -288,9 +288,16 @@ func (th *TablesHandler) HandleUpdateGridByFilters() http.HandlerFunc {
 		dir := r.Form.Get("dir")
 		fmt.Println("sort and dir", sort, dir)
 
+		skip := intFromForm(r, "skip", 0)
+		take := intFromForm(r, "take", 25)
+		if take <= 0 {
+			take = 25
+		}
+		page := (skip / take) + 1
+
 		rows, c, count, err := th.Manager.GetRowsForTableByFilters(slug, table, types.TableFilter{
-			Skip:    intFromForm(r, "skip", 0),
-			Take:    intFromForm(r, "take", 25),
+			Skip:    skip,
+			Take:    take,
 			Sort:    sort,
 			Dir:     dir,
 			Filters: f,
@@ -306,7 +313,8 @@ func (th *TablesHandler) HandleUpdateGridByFilters() http.HandlerFunc {
 			return
 		}
 
-		grid := dummyGrid(table, sort, dir, 1, 25, c, rows, len(rows))
+		fmt.Println("Count:", count)
+		grid := dummyGrid(table, sort, dir, page, take, c, rows, count)
 		gridTable := viewtables.GridTableRegion(slug, grid)
 
 		if err := gridTable.Render(r.Context(), w); err != nil {

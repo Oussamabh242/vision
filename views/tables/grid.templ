@@ -109,9 +109,10 @@ templ SortHeaderLink(slug string, grid GridModel, col string) {
 		class="inline-flex items-center gap-1 link link-hover"
 		href="#"
 		hx-post={ fmt.Sprintf("/connections/%s/%s/update-grid", slug, grid.Table) }
-		hx-vals={ fmt.Sprintf("{\"sort\":\"%s\",\"dir\":\"%s\",\"page\":\"1\",\"size\":\"%d\"}", col, nextSortDir(grid, col), grid.Size) }
+		hx-vals={ fmt.Sprintf("{\"sort\":\"%s\",\"dir\":\"%s\",\"skip\":\"0\",\"take\":\"%d\"}", col, nextSortDir(grid, col), grid.Size) }
 		hx-target="#grid-table-region"
 		hx-swap="outerHTML"
+		hx-include="#grid-filters-form"
 		hx-indicator="#grid-loading"
 	>
 		<span>{ col }</span>
@@ -144,9 +145,10 @@ templ PageBtn(slug string, grid GridModel, label string, page int, disabled bool
 		class={ "btn btn-sm join-item", templ.KV("btn-disabled", disabled) }
 		href="#"
 		hx-post={ fmt.Sprintf("/connections/%s/%s/update-grid", slug, grid.Table) }
-		hx-vals={ fmt.Sprintf("{\"page\":\"%d\",\"size\":\"%d\",\"sort\":\"%s\",\"dir\":\"%s\"}", page, grid.Size, grid.Sort, grid.Dir) }
+		hx-vals={ fmt.Sprintf("{\"skip\":\"%d\",\"take\":\"%d\",\"sort\":\"%s\",\"dir\":\"%s\"}", (page-1)*grid.Size, grid.Size, grid.Sort, grid.Dir) }
 		hx-target="#grid-table-region"
 		hx-swap="outerHTML"
+		hx-include="#grid-filters-form"
 		hx-indicator="#grid-loading"
 		aria-disabled={ templ.KV("true", disabled) }
 	>

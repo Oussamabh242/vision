@@ -55,6 +55,12 @@ templ DataGridWorkbench(slug string, grid GridModel) {
 				</div>
 			</div>
 		</div>
+		<form id="grid-filters-form" class="hidden" x-cloak>
+			<template x-for="(filter, idx) in filters" x-bind:key="'filter-hidden-' + idx">
+				<input type="hidden" name="filters[]" x-bind:value="JSON.stringify(filter)"/>
+			</template>
+		</form>
+
 		<div
 			x-cloak
 			x-show="activePanel !== ''"

@@ -132,6 +132,7 @@ func (p *PostgresAdapter) GetRowsForTableByFilters(table string, filters types.T
 	total += w
 	fmt.Println(total)
 	p.DB.Get(&count, total, a...)
+	fmt.Println("count", count)
 
 	if filters.Sort != "" {
 		q += fmt.Sprintf(` ORDER BY "%s"`, filters.Sort)
@@ -153,7 +154,7 @@ func (p *PostgresAdapter) GetRowsForTableByFilters(table string, filters types.T
 		return nil, nil, 0, err
 	}
 
-	return r, c, 0, nil
+	return r, c, count, nil
 }
 
 func buildWhereClauseFromFilters(filters []types.Filters, colTypes map[string]string) (string, []any, error) {
