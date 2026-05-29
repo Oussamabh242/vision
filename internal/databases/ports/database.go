@@ -25,5 +25,5 @@ type DatabasePort interface {
 	SearchTables(query string) ([]string, error)
 	GetSampleData(table string) (string, error)
 	CreateRow(table string, cols []string, data []string) error
-	GetRowsForTableByFilters(table string, filters types.TableFilter) ([][]string, []string, error)
+	GetRowsForTableByFilters(table string, filters types.TableFilter) ([][]string, []string, int, error)
 }

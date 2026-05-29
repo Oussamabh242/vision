@@ -80,14 +80,38 @@ templ GridTable(slug string, grid GridModel) {
 	</div>
 }
 
+templ GridErrorRegion(errMsg string, message string) {
+	<div id="grid-table-region" class="flex-1 min-h-0 flex flex-col">
+		<div class="flex-1 min-h-0 overflow-auto">
+			<div class="p-4">
+				<div class="rounded-box border border-base-300 bg-base-100 p-6">
+					if errMsg != "" {
+						<div class="alert alert-error text-sm">
+							<span>{ errMsg }</span>
+						</div>
+					}
+					if message != "" {
+						<div class="alert alert-info text-sm mt-3">
+							<span>{ message }</span>
+						</div>
+					}
+				</div>
+			</div>
+		</div>
+		<div class="px-4 py-3 border-t border-base-300 bg-base-100">
+			<div class="text-sm opacity-60">&nbsp;</div>
+		</div>
+	</div>
+}
+
 templ SortHeaderLink(slug string, grid GridModel, col string) {
 	<a
 		class="inline-flex items-center gap-1 link link-hover"
-		href={ templ.URL(buildGridURL(slug, grid.Table, nextSortQuery(grid, col))) }
-		hx-get={ buildGridURL(slug, grid.Table, nextSortQuery(grid, col)) }
+		href="#"
+		hx-post={ fmt.Sprintf("/connections/%s/%s/update-grid", slug, grid.Table) }
+		hx-vals={ fmt.Sprintf("{\"sort\":\"%s\",\"dir\":\"%s\",\"page\":\"1\",\"size\":\"%d\"}", col, nextSortDir(grid, col), grid.Size) }
 		hx-target="#grid-table-region"
 		hx-swap="outerHTML"
-		hx-push-url="true"
 		hx-indicator="#grid-loading"
 	>
 		<span>{ col }</span>
@@ -118,11 +142,11 @@ templ Pagination(slug string, grid GridModel) {
 templ PageBtn(slug string, grid GridModel, label string, page int, disabled bool) {
 	<a
 		class={ "btn btn-sm join-item", templ.KV("btn-disabled", disabled) }
-		href={ templ.URL(buildGridURL(slug, grid.Table, pageQuery(grid, page))) }
-		hx-get={ buildGridURL(slug, grid.Table, pageQuery(grid, page)) }
+		href="#"
+		hx-post={ fmt.Sprintf("/connections/%s/%s/update-grid", slug, grid.Table) }
+		hx-vals={ fmt.Sprintf("{\"page\":\"%d\",\"size\":\"%d\",\"sort\":\"%s\",\"dir\":\"%s\"}", page, grid.Size, grid.Sort, grid.Dir) }
 		hx-target="#grid-table-region"
 		hx-swap="outerHTML"
-		hx-push-url="true"
 		hx-indicator="#grid-loading"
 		aria-disabled={ templ.KV("true", disabled) }
 	>
@@ -138,18 +162,20 @@ func buildGridURL(slug, table string, q url.Values) string {
 	return path + "?" + q.Encode()
 }
 
+func nextSortDir(grid GridModel, col string) string {
+	if grid.Sort == col {
+		if strings.ToLower(grid.Dir) == "desc" {
+			return "asc"
+		}
+		return "desc"
+	}
+	return "asc"
+}
+
 func nextSortQuery(grid GridModel, col string) url.Values {
 	q := baseQuery(grid)
 	q.Set("sort", col)
-	if grid.Sort == col {
-		if strings.ToLower(grid.Dir) == "desc" {
-			q.Set("dir", "asc")
-		} else {
-			q.Set("dir", "desc")
-		}
-	} else {
-		q.Set("dir", "asc")
-	}
+	q.Set("dir", nextSortDir(grid, col))
 	q.Set("page", "1")
 	return q
 }

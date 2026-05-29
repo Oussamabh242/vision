@@ -113,20 +113,33 @@ func (p *PostgresAdapter) CreateRow(table string, cols []string, data []string) 
 
 }
 
-func (p *PostgresAdapter) GetRowsForTableByFilters(table string, filters types.TableFilter) ([][]string, []string, error) {
+func (p *PostgresAdapter) GetRowsForTableByFilters(table string, filters types.TableFilter) ([][]string, []string, int, error) {
 
 	q := fmt.Sprintf(`SELECT * FROM "%s"`, table)
+	total := fmt.Sprintf(`SELECT COUNT(*) FROM "%s"`, table)
+	count := 0
 
 	colTypes, err := GetDBColumnTypes(context.Background(), p.DB, table)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 
 	w, a, err := buildWhereClauseFromFilters(filters.Filters, colTypes)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	q += w
+	total += w
+	fmt.Println(total)
+	p.DB.Get(&count, total, a...)
+
+	if filters.Sort != "" {
+		q += fmt.Sprintf(` ORDER BY "%s"`, filters.Sort)
+		if filters.Dir != "" {
+			q += fmt.Sprintf(" %s", filters.Dir)
+		}
+	}
+
 	if filters.Skip > 0 {
 		q += fmt.Sprintf(" OFFSET %d", filters.Skip)
 	}
@@ -137,10 +150,10 @@ func (p *PostgresAdapter) GetRowsForTableByFilters(table string, filters types.T
 	r, c, err := GetRowsColumnsFromQueryString(context.Background(), *p.DB, q, a)
 
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 
-	return r, c, nil
+	return r, c, 0, nil
 }
 
 func buildWhereClauseFromFilters(filters []types.Filters, colTypes map[string]string) (string, []any, error) {
@@ -158,19 +171,14 @@ func buildWhereClauseFromFilters(filters []types.Filters, colTypes map[string]st
 			return "", nil, fmt.Errorf("column %s not found in table", f.Col)
 		}
 		if col == "TIMESTAMP" {
-			whereClauses = append(whereClauses, fmt.Sprintf(`"%s"  >= %s`, f.Col, placeholder))
+			whereClauses = append(whereClauses, fmt.Sprintf(` %s "%s"  >= %s`, f.Join, f.Col, placeholder))
 			args = append(args, f.Value)
 			continue
 		}
 
-		whereClauses = append(whereClauses, fmt.Sprintf(`"%s" %s %s`, f.Col, op, placeholder))
+		whereClauses = append(whereClauses, fmt.Sprintf(` %s "%s" %s %s`, f.Join, f.Col, op, placeholder))
 		args = append(args, f.Value)
 	}
 
-	whereClause := ""
-	if len(whereClauses) > 0 {
-		whereClause = " WHERE " + strings.Join(whereClauses, " AND ")
-	}
-
-	return whereClause, args, nil
+	return strings.Join(whereClauses, " "), args, nil
 }

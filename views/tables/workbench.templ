@@ -7,6 +7,8 @@ templ DataGridWorkbench(slug string, grid GridModel) {
 		id="data-grid-workbench"
 		class="relative z-20 mt-3"
 		data-endpoint={ fmt.Sprintf("/connections/%s/%s/update-grid", slug, grid.Table) }
+		data-initial-sort={ grid.Sort }
+		data-initial-dir={ grid.Dir }
 		data-initial-take={ fmt.Sprintf("%d", grid.Size) }
 		x-data="gridWorkbench($el)"
 		x-init="init()"
@@ -149,6 +151,8 @@ templ DataGridWorkbenchScript() {
 					filters: [],
 					skip: 0,
 					take: parseInt(el.dataset.initialTake || '25', 10),
+					sort: el.dataset.initialSort || '',
+					dir: el.dataset.initialDir || 'asc',
 					fieldState: {},
 					isSyncing: false,
 
@@ -235,13 +239,31 @@ templ DataGridWorkbenchScript() {
 						this.applyFieldVisibility();
 					},
 
+					syncSortDirFromDom: function () {
+						var table = document.getElementById('grid-table');
+						if (!table) return;
+						var headers = table.querySelectorAll('thead th[data-col]');
+						for (var i = 0; i < headers.length; i++) {
+							var th = headers[i];
+							var marker = (th.textContent || '').trim();
+							if (marker.indexOf('▼') !== -1 || marker.indexOf('▲') !== -1) {
+								this.sort = th.getAttribute('data-col') || this.sort;
+								this.dir = marker.indexOf('▼') !== -1 ? 'desc' : 'asc';
+								return;
+							}
+						}
+					},
+
 					syncState: function () {
 						if (!this.endpoint || this.isSyncing) return;
 						this.isSyncing = true;
+						this.syncSortDirFromDom();
 
 						var values = {
 							skip: String(Number.isFinite(this.skip) ? Math.max(0, this.skip) : 0),
 							take: String(Number.isFinite(this.take) ? Math.max(1, this.take) : 1),
+							sort: this.sort || '',
+							dir: this.dir || 'asc',
 							'filters[]': this.filters.map(function (f) { return JSON.stringify(f); }),
 						};
 

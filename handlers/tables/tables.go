@@ -258,7 +258,11 @@ func (th *TablesHandler) HandleUpdateGridByFilters() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		err := r.ParseForm()
 		if err != nil {
-			renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, err.Error(), "")
+			component := viewtables.GridErrorRegion(err.Error(), "")
+			if err := component.Render(r.Context(), w); err != nil {
+				th.Logger.Error("render error", "err", err)
+				http.Error(w, "internal server error", http.StatusInternalServerError)
+			}
 			return
 		}
 
@@ -272,25 +276,38 @@ func (th *TablesHandler) HandleUpdateGridByFilters() http.HandlerFunc {
 		f, err := types.ParseFilters(filters)
 		if err != nil {
 			th.Logger.Error("failed to parse filter", "slug", slug, "table", table, "filters", filters, "err", err)
-			renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, err.Error(), "")
+			component := viewtables.GridErrorRegion(err.Error(), "")
+			if err := component.Render(r.Context(), w); err != nil {
+				th.Logger.Error("render error", "err", err)
+				http.Error(w, "internal server error", http.StatusInternalServerError)
+			}
 			return
 		}
 
-		rows, c, err := th.Manager.GetRowsForTableByFilters(slug, table, types.TableFilter{
+		sort := r.Form.Get("sort")
+		dir := r.Form.Get("dir")
+		fmt.Println("sort and dir", sort, dir)
+
+		rows, c, count, err := th.Manager.GetRowsForTableByFilters(slug, table, types.TableFilter{
 			Skip:    intFromForm(r, "skip", 0),
 			Take:    intFromForm(r, "take", 25),
+			Sort:    sort,
+			Dir:     dir,
 			Filters: f,
 		},
 		)
-
 		if err != nil {
 			th.Logger.Error("failed to get rows for table by filters", "slug", slug, "table", table, "filters", filters, "err", err)
-			renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, err.Error(), "")
+			component := viewtables.GridErrorRegion(err.Error(), "")
+			if err := component.Render(r.Context(), w); err != nil {
+				th.Logger.Error("render error", "err", err)
+				http.Error(w, "internal server error", http.StatusInternalServerError)
+			}
 			return
 		}
 
-		grid := dummyGrid(table, "", "", 1, 25, c, rows, len(rows))
-		gridTable := viewtables.GridTableRegion("something", grid)
+		grid := dummyGrid(table, sort, dir, 1, 25, c, rows, len(rows))
+		gridTable := viewtables.GridTableRegion(slug, grid)
 
 		if err := gridTable.Render(r.Context(), w); err != nil {
 			th.Logger.Error("render error", "err", err)

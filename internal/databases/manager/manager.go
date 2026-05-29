@@ -173,10 +173,10 @@ func (m *Manager) CreateRow(slug string, tableName string, cols []string, data [
 	return conn.CreateRow(tableName, cols, data)
 }
 
-func (m *Manager) GetRowsForTableByFilters(slug string, tableName string, filters types.TableFilter) ([][]string, []string, error) {
+func (m *Manager) GetRowsForTableByFilters(slug string, tableName string, filters types.TableFilter) ([][]string, []string, int, error) {
 	conn, err := m.GetConnectionOrConnect(slug)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 
 	return conn.GetRowsForTableByFilters(tableName, filters)
