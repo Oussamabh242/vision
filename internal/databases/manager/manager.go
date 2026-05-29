@@ -119,6 +119,15 @@ func (m *Manager) GetTableColumnsByTableName(slug string, tableName string) ([]s
 	return conn.GetTableColumnsByTableName(context.Background(), tableName)
 }
 
+func (m *Manager) GetTableSchema(slug string, tableName string) (types.TableSchema, error) {
+	conn, err := m.GetConnectionOrConnect(slug)
+	if err != nil {
+		return types.TableSchema{}, err
+	}
+
+	return conn.GetTableSchema(tableName)
+}
+
 func (m *Manager) GetRowsForTable(slug string, tableName string, queryParams types.QueryParams) ([][]string, []string, error) {
 	conn, err := m.GetConnectionOrConnect(slug)
 	if err != nil {

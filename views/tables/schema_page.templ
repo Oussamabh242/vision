@@ -1,0 +1,123 @@
+package tables
+
+import (
+	"fmt"
+
+	"github.com/Oussamabh242/vision/internal/databases/types"
+	"github.com/Oussamabh242/vision/views"
+)
+
+templ SchemaPage(slug string, connTitle string, tables []types.TableItem, activeTable string, schema types.TableSchema) {
+	@views.Layout(connTitle + " — Schema") {
+		<div class="drawer lg:drawer-open h-screen overflow-hidden bg-base-100">
+			<input id="tables-drawer" type="checkbox" class="drawer-toggle"/>
+			<div class="drawer-content flex flex-col h-full min-h-0 min-w-0 overflow-hidden">
+				<header class="navbar h-12 min-h-0 px-3 bg-base-100 border-b border-base-300">
+					<div class="flex-none lg:hidden">
+						<label for="tables-drawer" class="btn btn-ghost btn-square" aria-label="Open tables sidebar">
+							<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+							</svg>
+						</label>
+					</div>
+					<div class="flex-1 min-w-0">
+						<div class="breadcrumbs text-xs">
+							<ul>
+								<li><a href={ templ.URL(fmt.Sprintf("/connections/%s", slug)) }>{ connTitle }</a></li>
+								<li><a href={ templ.URL(fmt.Sprintf("/connections/%s/tables/%s", slug, activeTable)) }>{ activeTable }</a></li>
+								<li><span class="font-medium">Schema</span></li>
+							</ul>
+						</div>
+					</div>
+				</header>
+				<div class="flex-1 min-h-0 overflow-hidden">
+					<div class="h-full min-h-0 flex flex-col p-4 md:p-6">
+						<div id="data-grid" class="flex-1 min-h-0 overflow-auto">
+							@TableTabs(slug, activeTable, "schema")
+							@SchemaDetails(schema)
+						</div>
+					</div>
+				</div>
+			</div>
+			<div class="drawer-side">
+				<label for="tables-drawer" aria-label="Close sidebar" class="drawer-overlay"></label>
+				@Sidebar(slug, connTitle, tables, activeTable, false)
+			</div>
+		</div>
+	}
+}
+
+templ SchemaDetails(schema types.TableSchema) {
+	<div class="rounded-box border border-base-300 bg-base-100 overflow-hidden">
+		<div class="px-4 py-3 border-b border-base-300 bg-base-200/70 flex flex-wrap items-center justify-between gap-2">
+			<div>
+				<h2 class="font-semibold">{ schema.TableName } schema</h2>
+				<p class="text-xs opacity-60">{ fmt.Sprintf("%d columns", len(schema.Columns)) }</p>
+			</div>
+		</div>
+		<div class="overflow-x-auto">
+			<table class="table table-sm">
+				<thead>
+					<tr>
+						<th>Column</th>
+						<th>Type</th>
+						<th>Nullable</th>
+						<th>Default</th>
+						<th>Key</th>
+						<th>Foreign key</th>
+					</tr>
+				</thead>
+				<tbody>
+					if len(schema.Columns) == 0 {
+						<tr>
+							<td colspan="6">
+								<div class="py-8 text-center opacity-60">No schema information found.</div>
+							</td>
+						</tr>
+					} else {
+						for _, col := range schema.Columns {
+							<tr>
+								<td class="font-mono font-medium whitespace-nowrap">{ col.Name }</td>
+								<td class="font-mono whitespace-nowrap">{ col.DataType }</td>
+								<td>
+									if col.IsNullable {
+										<span class="badge badge-ghost badge-sm">YES</span>
+									} else {
+										<span class="badge badge-warning badge-sm">NO</span>
+									}
+								</td>
+								<td class="font-mono max-w-80 truncate" title={ col.DefaultValue }>
+									if col.DefaultValue != "" {
+										{ col.DefaultValue }
+									} else {
+										<span class="opacity-40">—</span>
+									}
+								</td>
+								<td>
+									<div class="flex flex-wrap gap-1">
+										if col.IsPrimaryKey {
+											<span class="badge badge-primary badge-sm">PK</span>
+										}
+										if col.IsUnique {
+											<span class="badge badge-secondary badge-sm">UNIQUE</span>
+										}
+										if !col.IsPrimaryKey && !col.IsUnique {
+											<span class="opacity-40">—</span>
+										}
+									</div>
+								</td>
+								<td class="font-mono whitespace-nowrap">
+									if col.ForeignTable != "" {
+										{ fmt.Sprintf("%s.%s", col.ForeignTable, col.ForeignColumn) }
+									} else {
+										<span class="opacity-40">—</span>
+									}
+								</td>
+							</tr>
+						}
+					}
+				</tbody>
+			</table>
+		</div>
+	</div>
+}

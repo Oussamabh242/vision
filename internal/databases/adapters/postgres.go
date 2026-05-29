@@ -65,6 +65,10 @@ func (p *PostgresAdapter) GetTableColumnsByTableName(ctx context.Context, tableN
 	return columns, err
 }
 
+func (p *PostgresAdapter) GetTableSchema(table string) (types.TableSchema, error) {
+	return GetTableSchema(context.Background(), p.DB, table)
+}
+
 func (p *PostgresAdapter) GetRowsForTable(table string, queryParmas types.QueryParams) ([][]string, []string, error) {
 	return PostgresGetRowsForTable(context.Background(), *p.DB, table, queryParmas)
 }

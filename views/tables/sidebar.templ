@@ -43,10 +43,6 @@ templ TableRow(slug string, t types.TableItem, active bool) {
 		<a
 			class={ "flex items-center justify-between gap-3", templ.KV("active", active) }
 			href={ templ.URL(fmt.Sprintf("/connections/%s/tables/%s", slug, t.Name)) }
-			hx-get={ fmt.Sprintf("/connections/%s/tables/%s", slug, t.Name) }
-			hx-target="#data-grid"
-			hx-swap="innerHTML"
-			hx-push-url="true"
 		>
 			<div class="min-w-0">
 				<p class="font-medium truncate">{ t.Name }</p>

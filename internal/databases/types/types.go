@@ -39,6 +39,23 @@ type RowIdentity struct {
 	Values  []string
 }
 
+type TableSchema struct {
+	TableName string
+	Columns   []ColumnSchema
+}
+
+type ColumnSchema struct {
+	Name              string `db:"column_name"`
+	DataType          string `db:"data_type"`
+	IsNullable        bool   `db:"is_nullable"`
+	DefaultValue      string `db:"column_default"`
+	IsPrimaryKey      bool   `db:"is_primary_key"`
+	IsUnique          bool   `db:"is_unique"`
+	ForeignTable      string `db:"foreign_table"`
+	ForeignColumn     string `db:"foreign_column"`
+	ForeignConstraint string `db:"foreign_constraint"`
+}
+
 func ParseFilter(input string) (Filters, error) {
 	jsonStr := strings.TrimSpace(input)
 	if jsonStr == "" {
