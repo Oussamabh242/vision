@@ -6,7 +6,8 @@ import (
 	"log/slog"
 
 	"github.com/Oussamabh242/vision/handlers/shared"
-	"github.com/Oussamabh242/vision/internal/databases/adapters"
+	pg_adapter "github.com/Oussamabh242/vision/internal/databases/adapters/postgres"
+	sqlite_adapter "github.com/Oussamabh242/vision/internal/databases/adapters/sqlite"
 	"github.com/Oussamabh242/vision/internal/databases/ports"
 	"github.com/Oussamabh242/vision/internal/databases/types"
 	"github.com/Oussamabh242/vision/internal/datasource"
@@ -42,8 +43,11 @@ func (m *Manager) TestConn(db shared.DatabaseConn) error {
 	connData := db.ToConnectionParams()
 	switch db.DbType {
 	case shared.Postgres:
-		pg := adapters.PostgresAdapter{}
+		pg := pg_adapter.PostgresAdapter{}
 		return pg.TestConnection(context.Background(), connData)
+	case shared.Sqlite:
+		sqlite := sqlite_adapter.SqliteAdapter{}
+		return sqlite.TestConnection(context.Background(), connData)
 	}
 	return errors.New("Not Implemented")
 }
@@ -51,8 +55,11 @@ func (m *Manager) TestConn(db shared.DatabaseConn) error {
 func (m *Manager) MakeConnection(db_type shared.DatabaseType, data ports.ConnectionParams) (ports.DatabasePort, error) {
 	switch db_type {
 	case shared.Postgres:
-		pg := adapters.PostgresAdapter{}
+		pg := pg_adapter.PostgresAdapter{}
 		return pg.Connect(context.Background(), data)
+	case shared.Sqlite:
+		sqlite := sqlite_adapter.SqliteAdapter{}
+		return sqlite.Connect(context.Background(), data)
 	}
 	return nil, errors.New("Not Implemented")
 }

@@ -1,4 +1,4 @@
-package adapters
+package postgres
 
 var tableSchema = `SELECT jsonb_build_object(
     'table', $1::text,

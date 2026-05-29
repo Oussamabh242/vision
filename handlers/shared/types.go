@@ -37,13 +37,21 @@ func FromFormData(form url.Values) (DatabaseConn, error) {
 	pass := form.Get("password")
 	dbname := form.Get("dbname")
 
-	port_i, err := strconv.Atoi(port)
-	if err != nil {
-		return dbconn, err
+	databaseType := strToDatabseType(dbtype)
+	port_i := 1
+	if databaseType != Sqlite || port != "" {
+		parsedPort, err := strconv.Atoi(port)
+		if err != nil {
+			return dbconn, err
+		}
+		port_i = parsedPort
+		if databaseType == Sqlite && port_i <= 0 {
+			port_i = 1
+		}
 	}
 
 	dbconn.ConnectionName = connectionName
-	dbconn.DbType = strToDatabseType(dbtype)
+	dbconn.DbType = databaseType
 	dbconn.Host = host
 	dbconn.Username = username
 	dbconn.Password = pass
