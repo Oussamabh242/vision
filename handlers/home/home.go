@@ -1,7 +1,6 @@
 package home
 
 import (
-	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -115,7 +114,6 @@ func (hh *HomeHandler) HandleConnect() http.HandlerFunc {
 			w.Write([]byte("bad"))
 			return
 		}
-		fmt.Println(hh.Manager)
 
 		err = insertConnection(conn, hh.DB)
 		if err != nil {

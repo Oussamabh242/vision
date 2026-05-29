@@ -130,9 +130,7 @@ func (p *PostgresAdapter) GetRowsForTableByFilters(table string, filters types.T
 	}
 	q += w
 	total += w
-	fmt.Println(total)
 	p.DB.Get(&count, total, a...)
-	fmt.Println("count", count)
 
 	if filters.Sort != "" {
 		q += fmt.Sprintf(` ORDER BY "%s"`, filters.Sort)

@@ -1,7 +1,6 @@
 package tables
 
 import (
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -238,8 +237,6 @@ func (th *TablesHandler) HandleUpdateCell() http.HandlerFunc {
 		columns := r.Form["columns[]"]
 		values := r.Form["values[]"]
 
-		fmt.Println(table, row_index, columns, values)
-
 		slug := r.PathValue("slug")
 
 		err = th.Manager.CreateRow(slug, table, columns, values)
@@ -286,7 +283,6 @@ func (th *TablesHandler) HandleUpdateGridByFilters() http.HandlerFunc {
 
 		sort := r.Form.Get("sort")
 		dir := r.Form.Get("dir")
-		fmt.Println("sort and dir", sort, dir)
 
 		skip := intFromForm(r, "skip", 0)
 		take := intFromForm(r, "take", 25)
@@ -313,7 +309,6 @@ func (th *TablesHandler) HandleUpdateGridByFilters() http.HandlerFunc {
 			return
 		}
 
-		fmt.Println("Count:", count)
 		grid := dummyGrid(table, sort, dir, page, take, c, rows, count)
 		gridTable := viewtables.GridTableRegion(slug, grid)
 
