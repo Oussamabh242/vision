@@ -48,17 +48,17 @@ func NewServer(logger *slog.Logger, db *sqlx.DB, env *env.Env) *Server {
 
 	mgr := manager.NewManager(logger, db)
 
-	llm, err := ai.ConnectToLLM(
+	llm, _ := ai.ConnectToLLM(
 		env.BaseURL,
 		env.ApiKey,
 		env.Version,
 		env.Model,
 	)
 
-	if err != nil {
-		logger.Error("failed to connect to LLM", "err", err)
-		os.Exit(1)
-	}
+	// if err != nil {
+	// 	logger.Error("failed to connect to LLM", "err", err)
+	// 	os.Exit(1)
+	// }
 
 	srv.Agent = ai.NewAgent(llm, mgr)
 
