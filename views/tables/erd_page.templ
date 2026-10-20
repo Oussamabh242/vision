@@ -1,0 +1,59 @@
+package tables
+
+import "github.com/Oussamabh242/vision/views"
+
+templ ERDPage(s views.Shell, focus string) {
+	@views.AppShell(s) {
+		<div class="h-full flex flex-col min-h-0" x-data="erd" data-slug={ s.Conn.Slug } data-focus={ focus }>
+			<div class="grid-toolbar border-b border-base-300">
+				<label class="input input-sm w-64">
+					@views.Icon("search", "w-3.5 h-3.5 opacity-50")
+					<input type="search" placeholder="Find a table" x-model="search" x-on:keydown.enter.prevent="focusSearch()" list="erd-tables" class="grow"/>
+				</label>
+				<datalist id="erd-tables">
+					<template x-for="t in tableNames" x-bind:key="t"><option x-bind:value="t"></option></template>
+				</datalist>
+				<div class="join">
+					<button type="button" class="btn btn-sm join-item" x-bind:class="mode === 'keys' && 'btn-primary btn-soft'" x-on:click="setMode('keys')">Keys only</button>
+					<button type="button" class="btn btn-sm join-item" x-bind:class="mode === 'all' && 'btn-primary btn-soft'" x-on:click="setMode('all')">All columns</button>
+					<button type="button" class="btn btn-sm join-item" x-bind:class="mode === 'names' && 'btn-primary btn-soft'" x-on:click="setMode('names')">Names</button>
+				</div>
+				<label class="flex items-center gap-1.5 text-xs cursor-pointer">
+					<input type="checkbox" class="checkbox checkbox-xs" x-model="showViews" x-on:change="layout()"/>
+					views
+				</label>
+				<span class="text-xs text-base-content/50" x-text="statusText()"></span>
+				<span x-show="loading" class="loading loading-spinner loading-xs"></span>
+				<div class="ml-auto flex items-center gap-1">
+					<button type="button" class="btn btn-sm btn-ghost" x-show="selected" x-on:click="clearSelection()">
+						@views.Icon("x", "w-3.5 h-3.5")
+						Clear focus
+					</button>
+					<button type="button" class="btn btn-sm btn-ghost btn-square" title="Zoom to fit" x-on:click="fit()">
+						@views.Icon("maximize", "w-3.5 h-3.5")
+					</button>
+					<button type="button" class="btn btn-sm btn-ghost btn-square" title="Reload schema" x-on:click="load(true)">
+						@views.Icon("refresh", "w-3.5 h-3.5")
+					</button>
+					<button type="button" class="btn btn-sm btn-ghost" title="Download SVG" x-on:click="downloadSVG()">
+						@views.Icon("download", "w-3.5 h-3.5")
+						SVG
+					</button>
+				</div>
+			</div>
+			<div class="flex-1 min-h-0 relative erd-canvas" x-ref="canvas">
+				<svg x-ref="svg" class="absolute inset-0 w-full h-full" xmlns="http://www.w3.org/2000/svg"></svg>
+				<div x-show="error" x-cloak class="absolute inset-0 flex items-center justify-center p-6">
+					<div class="alert alert-error alert-soft text-sm max-w-lg" x-text="error"></div>
+				</div>
+				<div class="erd-legend">
+					<span class="flex items-center gap-1">@views.Icon("key", "w-3 h-3 text-warning") primary key</span>
+					<span class="flex items-center gap-1">@views.Icon("link", "w-3 h-3 text-info") foreign key</span>
+					<span>Click a table to focus its relations · double-click to open · drag to pan · scroll to zoom</span>
+				</div>
+			</div>
+		</div>
+		<script defer src="https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js"></script>
+		<script defer src="/assets/js/erd.js"></script>
+	}
+}

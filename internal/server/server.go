@@ -12,22 +12,20 @@ import (
 	"github.com/Oussamabh242/vision/internal/databases/manager"
 	"github.com/Oussamabh242/vision/internal/env"
 	"github.com/Oussamabh242/vision/internal/middlewares"
+	"github.com/Oussamabh242/vision/internal/store"
 	"github.com/jmoiron/sqlx"
-	"github.com/tmc/langchaingo/agents"
 )
 
 type Server struct {
-	Logger *slog.Logger
-	Server *http.Server
-	Mux    *http.ServeMux
-	DB     *sqlx.DB
-	Agent  *agents.Executor
-	Env    *env.Env
+	Logger  *slog.Logger
+	Server  *http.Server
+	Mux     *http.ServeMux
+	DB      *sqlx.DB
+	Manager *manager.Manager
+	Env     *env.Env
 }
 
-func NewServer(logger *slog.Logger, db *sqlx.DB, env *env.Env) *Server {
-	srv := Server{}
-
+func NewServer(logger *slog.Logger, db *sqlx.DB, e *env.Env) *Server {
 	mux := http.NewServeMux()
 
 	mux.Handle(
@@ -38,38 +36,45 @@ func NewServer(logger *slog.Logger, db *sqlx.DB, env *env.Env) *Server {
 		),
 	)
 
-	handler := middlewares.LoggingMiddleware(logger)(mux)
-	internal.NewServer(":3000", handler)
+	st := store.New(db)
+	mgr := manager.NewManager(logger, st)
 
-	srv.Logger = logger
-	srv.Server = internal.NewServer(":3000", handler)
-	srv.Mux = mux
-	srv.DB = db
+	assistant, err := ai.New(e)
+	if err != nil {
+		logger.Error("AI assistant disabled", "err", err)
+	} else if assistant.Enabled() {
+		logger.Info("AI assistant enabled", "provider", assistant.Provider, "model", assistant.Model)
+	} else {
+		logger.Info("AI assistant disabled: no provider configured")
+	}
 
-	mgr := manager.NewManager(logger, db)
+	handlers.NewHandlerEntryPoint(handlers.Deps{
+		Logger:       logger,
+		Mux:          mux,
+		Store:        st,
+		Manager:      mgr,
+		AI:           assistant,
+		QueryTimeout: e.QueryTimeout,
+	}).Init()
 
-	llm, _ := ai.ConnectToLLM(
-		env.BaseURL,
-		env.ApiKey,
-		env.Version,
-		env.Model,
-	)
+	var handler http.Handler = mux
+	handler = middlewares.CrossOrigin(logger)(handler)
+	handler = middlewares.SecurityHeaders(handler)
+	handler = middlewares.LoggingMiddleware(logger)(handler)
 
-	// if err != nil {
-	// 	logger.Error("failed to connect to LLM", "err", err)
-	// 	os.Exit(1)
-	// }
-
-	srv.Agent = ai.NewAgent(llm, mgr)
-
-	handlers.NewHandlerEntryPoint(srv.Logger, srv.DB, srv.Mux, mgr, srv.Agent).Init()
-
-	return &srv
+	return &Server{
+		Logger:  logger,
+		Server:  internal.NewServer(e.Addr, handler),
+		Mux:     mux,
+		DB:      db,
+		Manager: mgr,
+		Env:     e,
+	}
 }
 
 func (s *Server) Run() {
 
-	s.Logger.Info("server starting", "addr", s.Server.Addr)
+	s.Logger.Info("server starting", "addr", "http://"+s.Server.Addr)
 
 	if err := s.Server.ListenAndServe(); err != nil &&
 		err != http.ErrServerClosed {
@@ -83,7 +88,10 @@ func (s *Server) Shutdown(ctx context.Context) {
 
 	if err := s.Server.Shutdown(ctx); err != nil {
 		s.Logger.Error("shutdown error", "err", err)
-		os.Exit(1)
+	}
+	s.Manager.CloseAll()
+	if err := s.DB.Close(); err != nil {
+		s.Logger.Error("close app database", "err", err)
 	}
 
 	s.Logger.Info("server stopped")

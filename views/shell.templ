@@ -1,0 +1,245 @@
+package views
+
+import (
+	"fmt"
+
+	"github.com/Oussamabh242/vision/handlers/shared"
+)
+
+// AppShell is the frame for every connection page: connection rail, table
+// sidebar, top bar and command palette.
+templ AppShell(s Shell) {
+	@Layout(s.Title) {
+		<div class="flex h-screen min-h-0" x-data="shell" data-palette={ s.PaletteJSON() } x-on:keydown.window="onKey($event)">
+			@Rail(s.Conns, s.Conn.Slug)
+			if s.HasConn() {
+				@ConnSidebar(s)
+			}
+			<div class="flex-1 min-w-0 flex flex-col min-h-0">
+				if s.HasConn() {
+					@TopBar(s)
+				}
+				<main class="flex-1 min-h-0 overflow-hidden">
+					{ children... }
+				</main>
+			</div>
+			@Palette()
+		</div>
+	}
+}
+
+templ Rail(conns []shared.DatabaseConn, active string) {
+	<nav class="rail" aria-label="Connections">
+		<a href="/" class="rail-logo" title="All connections">
+			<img src="/assets/favicon.svg" alt="Vision" class="w-7 h-7"/>
+		</a>
+		<div class="flex-1 min-h-0 overflow-y-auto flex flex-col items-center gap-2 py-2 w-full">
+			for _, c := range conns {
+				<a
+					href={ templ.URL("/connections/" + c.Slug) }
+					class={ "rail-item", templ.KV("rail-item-active", c.Slug == active) }
+					style={ templ.SafeCSS("--conn:" + ConnColor(c)) }
+					title={ c.ConnectionName + " · " + c.DbType.String() + " · " + c.Env }
+				>
+					{ Initials(c.ConnectionName) }
+					if c.IsProduction() {
+						<span class="rail-prod"></span>
+					}
+				</a>
+			}
+			<a href="/?new=1" class="rail-add" title="New connection">
+				@Icon("plus", "w-4 h-4")
+			</a>
+		</div>
+		<div class="flex flex-col items-center gap-1 pb-3">
+			<button type="button" class="btn btn-ghost btn-sm btn-square" title="Command palette (⌘K)" x-on:click="openPalette()">
+				@Icon("command", "w-4 h-4")
+			</button>
+			<button type="button" class="btn btn-ghost btn-sm btn-square" title="Toggle theme" x-on:click="toggleTheme()">
+				@Icon("sun", "w-4 h-4")
+			</button>
+		</div>
+	</nav>
+}
+
+templ ConnSidebar(s Shell) {
+	<aside class="sidebar" x-data="{ q: '' }">
+		<div class="px-3 pt-3 pb-2 border-b border-base-300">
+			<div class="flex items-center gap-2 min-w-0">
+				@EngineMark(s.Conn.DbType.Key(), "")
+				<div class="min-w-0 flex-1">
+					<p class="font-semibold text-sm truncate" title={ s.Conn.ConnectionName }>{ s.Conn.ConnectionName }</p>
+					<p class="text-[11px] text-base-content/50 truncate font-mono" title={ s.Conn.Target() }>{ s.Conn.Target() }</p>
+				</div>
+			</div>
+			<nav class="mt-3 flex flex-col gap-0.5">
+				@NavLink("/connections/"+s.Conn.Slug, "gauge", "Overview", s.Section == "overview")
+				@NavLink("/connections/"+s.Conn.Slug+"/sql", "terminal", "SQL editor", s.Section == "sql")
+				@NavLink("/connections/"+s.Conn.Slug+"/erd", "graph", "ER diagram", s.Section == "erd")
+			</nav>
+		</div>
+		<div class="px-3 pt-3 pb-2">
+			<label class="input input-sm w-full">
+				@Icon("search", "w-3.5 h-3.5 opacity-50")
+				<input id="table-search" type="search" placeholder="Filter tables" x-model="q" class="grow" autocomplete="off"/>
+				<kbd class="kbd kbd-xs">/</kbd>
+			</label>
+		</div>
+		<div class="flex items-center justify-between px-4 pb-1">
+			<span class="section-label">{ fmt.Sprintf("Tables · %d", len(s.Tables)) }</span>
+		</div>
+		<ul class="flex-1 min-h-0 overflow-y-auto px-2 pb-3 space-y-px">
+			for _, t := range s.Tables {
+				<li x-show={ fmt.Sprintf("!q || %s.toLowerCase().includes(q.toLowerCase())", JSON(t.Name)) }>
+					<a
+						href={ templ.URL(fmt.Sprintf("/connections/%s/tables/%s", s.Conn.Slug, t.Name)) }
+						class={ "table-link", templ.KV("table-link-active", t.Name == s.ActiveTable) }
+						title={ t.Name }
+					>
+						if t.IsView() {
+							@Icon("view", "w-3.5 h-3.5 text-info/80")
+						} else {
+							@Icon("table", "w-3.5 h-3.5 opacity-50")
+						}
+						<span class="truncate flex-1">{ t.Name }</span>
+						<span class="text-[10.5px] tabular-nums text-base-content/40">{ Count(t.Rows, t.Estimated) }</span>
+					</a>
+				</li>
+			}
+			if len(s.Tables) == 0 {
+				<li class="px-3 py-6 text-center text-xs text-base-content/50">No tables in this schema.</li>
+			}
+		</ul>
+	</aside>
+}
+
+templ NavLink(href string, icon string, label string, active bool) {
+	<a href={ templ.URL(href) } class={ "nav-link", templ.KV("nav-link-active", active) }>
+		@Icon(icon, "w-4 h-4")
+		<span>{ label }</span>
+	</a>
+}
+
+templ TopBar(s Shell) {
+	<header class="topbar">
+		<div class="flex items-center gap-2 min-w-0 flex-1 text-sm">
+			<a href={ templ.URL("/connections/" + s.Conn.Slug) } class="font-medium hover:text-primary truncate">{ s.Conn.ConnectionName }</a>
+			if s.ActiveTable != "" && (s.Section == "data" || s.Section == "schema") {
+				@Icon("chevron-right", "w-3.5 h-3.5 opacity-40")
+				<span class="font-mono truncate">{ s.ActiveTable }</span>
+			}
+			if s.Section == "sql" {
+				@Icon("chevron-right", "w-3.5 h-3.5 opacity-40")
+				<span>SQL editor</span>
+			}
+			if s.Section == "erd" {
+				@Icon("chevron-right", "w-3.5 h-3.5 opacity-40")
+				<span>ER diagram</span>
+			}
+		</div>
+		<div class="flex items-center gap-2">
+			if s.Conn.ReadOnly {
+				<span class="badge badge-sm badge-outline gap-1" title="Writes are blocked on this connection">
+					@Icon("lock", "w-3 h-3")
+					read-only
+				</span>
+			}
+			<span class={ "badge badge-sm", EnvBadge(s.Conn.Env) }>{ s.Conn.Env }</span>
+			<button type="button" class="palette-trigger" x-on:click="openPalette()">
+				@Icon("search", "w-3.5 h-3.5")
+				<span>Jump to…</span>
+				<kbd class="kbd kbd-xs">⌘K</kbd>
+			</button>
+		</div>
+	</header>
+	if s.Conn.IsProduction() {
+		<div class="prod-banner">
+			@Icon("shield", "w-3.5 h-3.5")
+			<span>
+				Production database.
+				if s.Conn.ReadOnly {
+					Writes are blocked.
+				} else {
+					Every write asks for confirmation.
+				}
+			</span>
+		</div>
+	}
+}
+
+templ Palette() {
+	<template x-teleport="body">
+		<div x-show="palette.open" x-cloak class="palette-backdrop" x-on:click.self="closePalette()" x-transition.opacity.duration.100ms>
+			<div class="palette" role="dialog" aria-label="Command palette">
+				<div class="flex items-center gap-2 px-4 border-b border-base-300">
+					@Icon("search", "w-4 h-4 opacity-50")
+					<input
+						x-ref="paletteInput"
+						type="text"
+						class="flex-1 bg-transparent py-3.5 outline-none text-sm"
+						placeholder="Search tables, pages and connections…"
+						x-model="palette.q"
+						x-on:input="palette.idx = 0"
+						x-on:keydown.down.prevent="move(1)"
+						x-on:keydown.up.prevent="move(-1)"
+						x-on:keydown.enter.prevent="go()"
+						x-on:keydown.escape.prevent="closePalette()"
+					/>
+					<kbd class="kbd kbd-xs">esc</kbd>
+				</div>
+				<ul class="max-h-[50vh] overflow-y-auto p-1.5">
+					<template x-for="(item, i) in results()" x-bind:key="item.url + item.label">
+						<li>
+							<a
+								x-bind:href="item.url"
+								class="palette-item"
+								x-bind:class="i === palette.idx && 'palette-item-active'"
+								x-on:mouseenter="palette.idx = i"
+							>
+								<span class="palette-kind" x-text="item.kind"></span>
+								<span class="flex-1 truncate" x-text="item.label"></span>
+								<span class="text-xs text-base-content/40 truncate" x-text="item.hint"></span>
+							</a>
+						</li>
+					</template>
+					<li x-show="results().length === 0" class="px-3 py-6 text-center text-sm text-base-content/50">No matches</li>
+				</ul>
+			</div>
+		</div>
+	</template>
+}
+
+// PageHeader is the title row at the top of a page body.
+templ PageHeader(title string, subtitle string) {
+	<div class="flex flex-wrap items-end justify-between gap-3 mb-5">
+		<div class="min-w-0">
+			<h1 class="text-xl font-semibold tracking-tight truncate">{ title }</h1>
+			if subtitle != "" {
+				<p class="text-sm text-base-content/60 mt-0.5">{ subtitle }</p>
+			}
+		</div>
+		<div class="flex items-center gap-2">
+			{ children... }
+		</div>
+	</div>
+}
+
+templ ErrorPage(s Shell, title string, message string) {
+	@AppShell(s) {
+		<div class="h-full flex items-center justify-center p-8">
+			<div class="max-w-md text-center space-y-3">
+				<div class="mx-auto w-12 h-12 rounded-full bg-error/15 text-error flex items-center justify-center">
+					@Icon("alert", "w-6 h-6")
+				</div>
+				<h1 class="text-lg font-semibold">{ title }</h1>
+				<p class="text-sm text-base-content/70 break-words font-mono">{ message }</p>
+				<div class="flex justify-center gap-2 pt-2">
+					<a href="/" class="btn btn-sm">All connections</a>
+					if s.HasConn() {
+						<a href={ templ.URL("/?edit=" + s.Conn.Slug) } class="btn btn-sm btn-primary">Edit connection</a>
+					}
+				</div>
+			</div>
+		</div>
+	}
+}

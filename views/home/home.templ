@@ -5,11 +5,129 @@ import (
 	"github.com/Oussamabh242/vision/views"
 )
 
-templ Home(conns []shared.DatabaseConn) {
-	@views.Layout("Home — Vision") {
-		<div class="flex min-h-screen bg-base-100">
-			@Sidebar(conns)
-			@ConnectionForm()
+type HomeModel struct {
+	Conns []shared.DatabaseConn
+	// OpenForm opens the connection dialog on load; Editing is set when editing.
+	OpenForm  bool
+	Editing   shared.DatabaseConn
+	AIEnabled bool
+	AIInfo    string
+}
+
+templ Home(m HomeModel) {
+	@views.AppShell(views.Shell{Title: "Vision", Conns: m.Conns}) {
+		<div class="h-full overflow-y-auto" x-data={ "{ formOpen: " + boolJS(m.OpenForm) + " }" }>
+			<div class="max-w-6xl mx-auto px-6 py-10">
+				<div class="hero-card mb-8">
+					<div class="flex flex-wrap items-center justify-between gap-6">
+						<div class="space-y-2 max-w-xl">
+							<div class="flex items-center gap-3">
+								<img src="/assets/favicon.svg" alt="" class="w-9 h-9"/>
+								<h1 class="text-2xl font-semibold tracking-tight">Vision</h1>
+							</div>
+							<p class="text-base-content/70">Browse, query and understand your databases. Typed grid editing, an AI that drafts SQL you review, ER diagrams, query plans and live activity, all on your machine.</p>
+						</div>
+						<div class="flex items-center gap-2">
+							<button type="button" class="btn btn-primary" x-on:click="formOpen = true">
+								@views.Icon("plus", "w-4 h-4")
+								New connection
+							</button>
+						</div>
+					</div>
+					<div class="flex flex-wrap gap-2 mt-5 text-xs">
+						<span class="feature-pill">@views.Icon("shield", "w-3.5 h-3.5") Read-only &amp; production guards</span>
+						<span class="feature-pill">@views.Icon("graph", "w-3.5 h-3.5") ER diagrams</span>
+						<span class="feature-pill">@views.Icon("zap", "w-3.5 h-3.5") EXPLAIN visualizer</span>
+						<span class="feature-pill">
+							@views.Icon("sparkles", "w-3.5 h-3.5")
+							if m.AIEnabled {
+								{ "AI · " + m.AIInfo }
+							} else {
+								AI off · set AI_PROVIDER
+							}
+						</span>
+						<span class="feature-pill"><kbd class="kbd kbd-xs">⌘K</kbd> everywhere</span>
+					</div>
+				</div>
+				<div class="flex items-center justify-between mb-3">
+					<h2 class="section-label">Connections · { len(m.Conns) }</h2>
+				</div>
+				if len(m.Conns) == 0 {
+					<div class="empty-card">
+						@views.Icon("database", "w-10 h-10 text-primary")
+						<p class="font-medium mt-3">No connections yet</p>
+						<p class="text-sm text-base-content/60 mt-1">Add a PostgreSQL server or a SQLite file to get started.</p>
+						<button type="button" class="btn btn-primary btn-sm mt-4" x-on:click="formOpen = true">Add connection</button>
+					</div>
+				} else {
+					<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+						for _, c := range m.Conns {
+							@ConnCard(c)
+						}
+						<button type="button" class="conn-card conn-card-add" x-on:click="formOpen = true">
+							@views.Icon("plus", "w-5 h-5")
+							<span>Add connection</span>
+						</button>
+					</div>
+				}
+			</div>
+			<div x-show="formOpen" x-cloak class="modal modal-open" x-on:keydown.escape.window="formOpen = false">
+				<div class="modal-box max-w-xl p-0 overflow-hidden" x-on:click.outside="formOpen = false">
+					@ConnectionForm(m.Editing)
+				</div>
+			</div>
 		</div>
+	}
+}
+
+func boolJS(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}
+
+templ ConnCard(c shared.DatabaseConn) {
+	<div class="conn-card group" style={ templ.SafeCSS("--conn:" + views.ConnColor(c)) }>
+		<a href={ templ.URL("/connections/" + c.Slug) } class="absolute inset-0 z-0" aria-label={ "Open " + c.ConnectionName }></a>
+		<div class="flex items-start gap-3">
+			@views.EngineMark(c.DbType.Key(), "w-9 h-9 text-xs")
+			<div class="min-w-0 flex-1">
+				<p class="font-semibold truncate">{ c.ConnectionName }</p>
+				<p class="text-xs text-base-content/50 font-mono truncate" title={ c.Target() }>{ c.Target() }</p>
+			</div>
+			<div class="relative z-10 flex gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+				<a href={ templ.URL("/?edit=" + c.Slug) } class="btn btn-ghost btn-xs btn-square" title="Edit">
+					@views.Icon("edit", "w-3.5 h-3.5")
+				</a>
+				<button
+					type="button"
+					class="btn btn-ghost btn-xs btn-square hover:text-error"
+					title="Delete"
+					hx-post={ "/connections/" + c.Slug + "/delete" }
+					hx-confirm={ "Delete the connection \"" + c.ConnectionName + "\"? Its query history goes with it. The database itself is not touched." }
+				>
+					@views.Icon("trash", "w-3.5 h-3.5")
+				</button>
+			</div>
+		</div>
+		<div class="flex items-center gap-2 mt-4 text-xs">
+			<span class={ "badge badge-sm", views.EnvBadge(c.Env) }>{ c.Env }</span>
+			<span class="badge badge-sm badge-ghost">{ c.DbType.String() }</span>
+			if c.ReadOnly {
+				<span class="badge badge-sm badge-outline gap-1">@views.Icon("lock", "w-3 h-3") read-only</span>
+			}
+			<span class="ml-auto" hx-get={ "/connections/" + c.Slug + "/status" } hx-trigger="load" hx-swap="innerHTML">
+				<span class="status-dot status-pending"></span>
+			</span>
+		</div>
+	</div>
+}
+
+templ Status(ok bool, detail string) {
+	if ok {
+		<span class="inline-flex items-center gap-1.5 text-success/90" title={ detail }><span class="status-dot status-ok"></span>{ detail }</span>
+	} else {
+		<span class="inline-flex items-center gap-1.5 text-error/90 max-w-40 truncate" title={ detail }><span class="status-dot status-bad"></span>offline</span>
 	}
 }

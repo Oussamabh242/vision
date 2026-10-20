@@ -2,146 +2,410 @@ package tables
 
 import (
 	"fmt"
+	"strconv"
 
-	"github.com/Oussamabh242/vision/internal/databases/types"
+	"github.com/Oussamabh242/vision/internal/store"
 	"github.com/Oussamabh242/vision/views"
 )
 
-templ SQLPage(slug string, connTitle string, tables []types.TableItem, activeTable string) {
-	@views.Layout(connTitle + " — SQL Editor") {
-		<div class="drawer lg:drawer-open h-screen overflow-hidden bg-base-100">
-			<input id="tables-drawer" type="checkbox" class="drawer-toggle"/>
-			<div class="drawer-content flex flex-col h-full min-h-0 min-w-0 overflow-hidden">
-				<header class="navbar bg-base-100 border-b border-base-300">
-					<div class="flex-none lg:hidden">
-						<label for="tables-drawer" class="btn btn-ghost btn-square" aria-label="Open tables sidebar">
-							<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
-							</svg>
-						</label>
+templ SQLPage(m SQLModel, hints string) {
+	@views.AppShell(m.Shell) {
+		<div
+			class="h-full flex min-h-0"
+			x-data="sqlWorkbench"
+			data-slug={ m.Shell.Conn.Slug }
+			data-dialect={ m.Shell.Dialect }
+			data-ai={ fmt.Sprint(m.Shell.AIEnabled) }
+			data-initial={ m.Initial }
+			data-hints={ hints }
+		>
+			<div class="flex-1 min-w-0 flex flex-col min-h-0">
+				if m.Shell.AIEnabled {
+					<form class="ai-bar" x-on:submit.prevent="generate()">
+						<span class="text-primary">
+							@views.Icon("sparkles", "w-4 h-4")
+						</span>
+						<input
+							type="text"
+							class="flex-1 bg-transparent outline-none text-sm placeholder:text-base-content/40"
+							placeholder="Describe what you want: “revenue per country last 30 days”, “customers with more than 5 returns”…"
+							x-model="prompt"
+							x-ref="prompt"
+						/>
+						<button type="submit" class="btn btn-xs btn-primary" x-bind:disabled="busy.ai || !prompt.trim()">
+							<span x-show="busy.ai" class="loading loading-spinner loading-xs"></span>
+							Generate SQL
+						</button>
+					</form>
+				}
+				<div class="editor-wrap" x-bind:style="'height:' + editorHeight + 'px'">
+					<textarea id="sql-editor" class="hidden"></textarea>
+				</div>
+				<div class="editor-toolbar">
+					<button type="button" class="btn btn-sm btn-primary" x-on:click="run()" x-bind:disabled="busy.run">
+						<span x-show="busy.run" class="loading loading-spinner loading-xs"></span>
+						<span x-show="!busy.run">
+							@views.Icon("play", "w-3.5 h-3.5")
+						</span>
+						<span x-text="hasSelection ? 'Run selection' : 'Run'">Run</span>
+						<kbd class="kbd kbd-xs bg-transparent border-primary-content/30 text-primary-content/80">⌘↵</kbd>
+					</button>
+					<button type="button" class="btn btn-sm" x-on:click="explain(false)" title="Show the query plan without running it">
+						@views.Icon("zap", "w-3.5 h-3.5")
+						Explain
+					</button>
+					if m.Shell.Dialect == "postgres" {
+						<button type="button" class="btn btn-sm btn-ghost" x-on:click="explain(true)" title="EXPLAIN ANALYZE: runs the query (reads in a read-only transaction, writes are rolled back)">
+							Analyze
+						</button>
+					}
+					if m.Shell.AIEnabled {
+						<button type="button" class="btn btn-sm btn-ghost" x-on:click="aiExplain()" x-bind:disabled="busy.ai">
+							@views.Icon("sparkles", "w-3.5 h-3.5")
+							Explain in English
+						</button>
+					}
+					<span class="kind-pill" x-show="kind" x-bind:class="'kind-' + kind" x-text="kindLabel()"></span>
+					<div class="ml-auto flex items-center gap-1">
+						<button type="button" class="btn btn-sm btn-ghost btn-square" title="Format" x-on:click="format()">
+							@views.Icon("wand", "w-3.5 h-3.5")
+						</button>
+						<button type="button" class="btn btn-sm btn-ghost btn-square" title="Save query" x-on:click="save()">
+							@views.Icon("bookmark", "w-3.5 h-3.5")
+						</button>
+						<button type="button" class="btn btn-sm btn-ghost btn-square" title="Toggle side panel" x-on:click="side = !side">
+							@views.Icon("history", "w-3.5 h-3.5")
+						</button>
 					</div>
-					<div class="flex-1 min-w-0">
-						<div class="breadcrumbs text-sm">
-							<ul>
-								<li><a href="/">Home</a></li>
-								<li><a href={ templ.URL(fmt.Sprintf("/connections/%s", slug)) }>{ connTitle }</a></li>
-								<li><span class="font-medium">SQL Editor</span></li>
-							</ul>
-						</div>
-					</div>
-					<div class="flex-none">
-						<a class="btn btn-ghost btn-sm" href={ templ.URL(fmt.Sprintf("/connections/%s/tables/%s", slug, activeTable)) }>Back to table</a>
-					</div>
-				</header>
-				<div class="flex-1 min-h-0 overflow-auto bg-base-100">
-					<div class="p-4 md:p-6 h-full">
-						<div class="grid grid-cols-1 gap-4 h-full auto-rows-min">
-							<div class="card bg-base-200 border border-base-300">
-								<div class="card-body gap-3">
-									<div class="flex flex-wrap items-center justify-between gap-2">
-										<h2 class="card-title text-base">Run SQL Query</h2>
-									</div>
-
-									<div class="rounded-box border border-base-300 bg-base-100 p-3 space-y-2">
-										<p class="text-sm font-medium">AI SQL Generator</p>
-										<form
-											id="sql-generate-form"
-											class="flex flex-col sm:flex-row gap-2"
-											hx-post={ fmt.Sprintf("/connections/%s/query/generate", slug) }
-											hx-target="#sql-query-input"
-											hx-swap="innerHTML"
-											hx-indicator="#sql-generate-loading"
-										>
-											<input type="hidden" name="table" value={ activeTable }/>
-											<input
-												id="ai-query-prompt"
-												type="text"
-												name="prompt"
-												class="input input-bordered w-full"
-												placeholder={ fmt.Sprintf("e.g. top 20 rows from %s ordered by newest", activeTable) }
-											/>
-											<button type="submit" class="btn btn-secondary btn-sm">Generate</button>
-											<div id="sql-generate-loading" class="htmx-indicator self-center">
-												<span class="loading loading-spinner loading-sm"></span>
-											</div>
-										</form>
-										<p class="text-xs opacity-60">Describe what you need, generate SQL, then review and run it.</p>
-									</div>
-
-									<form
-										id="sql-runner-form"
-										class="space-y-3"
-										hx-post={ fmt.Sprintf("/connections/%s/query", slug) }
-										hx-target="#sql-results"
-										hx-swap="innerHTML"
-										hx-indicator="#sql-loading"
-									>
-										<input type="hidden" name="table" value={ activeTable }/>
-										<textarea
-											id="sql-query-input"
-											name="query"
-											class="textarea textarea-bordered w-full min-h-48 font-mono text-sm"
-											placeholder={ fmt.Sprintf("SELECT * FROM %s LIMIT 100;", activeTable) }
-										></textarea>
-										<div class="flex flex-wrap items-center gap-2">
-											<button type="submit" class="btn btn-primary btn-sm">Run query</button>
-											<button type="reset" class="btn btn-ghost btn-sm" data-sql-reset>Clear</button>
-											<div id="sql-loading" class="htmx-indicator">
-												<span class="loading loading-spinner loading-sm"></span>
-											</div>
-											<p class="text-xs opacity-60">Tip: press Ctrl/Cmd + Enter to run.</p>
-										</div>
-									</form>
-								</div>
-							</div>
-							<div class="card bg-base-100 border border-base-300 min-h-64">
-								<div class="card-body">
-									<h3 class="font-semibold">Results</h3>
-									<div id="sql-results" class="overflow-auto">
-										<div class="alert alert-info text-sm">
-											<span>Query output will appear here.</span>
-										</div>
-									</div>
-								</div>
-							</div>
+				</div>
+				<div class="resize-handle" x-on:mousedown="startResize($event)" title="Drag to resize"></div>
+				<div id="sql-results" class="flex-1 min-h-0 overflow-hidden flex flex-col">
+					<div class="flex-1 flex items-center justify-center text-sm text-base-content/50">
+						<div class="text-center space-y-2">
+							@views.Icon("terminal", "w-8 h-8 mx-auto opacity-40")
+							<p>Write a query and press <kbd class="kbd kbd-xs">⌘</kbd> <kbd class="kbd kbd-xs">↵</kbd></p>
+							if m.Shell.Conn.ReadOnly {
+								<p class="text-xs">This connection is read-only: writes are blocked.</p>
+							}
 						</div>
 					</div>
 				</div>
 			</div>
-			<div class="drawer-side">
-				<label for="tables-drawer" aria-label="Close sidebar" class="drawer-overlay"></label>
-				@Sidebar(slug, connTitle, tables, activeTable, false)
-			</div>
+			<aside class="side-panel" x-show="side" x-cloak>
+				<div class="flex border-b border-base-300">
+					<button type="button" class="side-tab" x-bind:class="sideTab === 'history' && 'side-tab-active'" x-on:click="sideTab = 'history'">
+						@views.Icon("history", "w-3.5 h-3.5")
+						History
+					</button>
+					<button type="button" class="side-tab" x-bind:class="sideTab === 'saved' && 'side-tab-active'" x-on:click="sideTab = 'saved'">
+						@views.Icon("bookmark", "w-3.5 h-3.5")
+						Saved
+					</button>
+				</div>
+				<div x-show="sideTab === 'history'" class="flex-1 min-h-0 flex flex-col">
+					<div class="p-2">
+						<input
+							type="search"
+							name="q"
+							class="input input-xs w-full"
+							placeholder="Search history"
+							hx-get={ "/connections/" + m.Shell.Conn.Slug + "/history" }
+							hx-trigger="input changed delay:250ms, search"
+							hx-target="#history-list"
+							hx-swap="innerHTML"
+						/>
+					</div>
+					<div id="history-list" class="flex-1 min-h-0 overflow-y-auto" hx-get={ "/connections/" + m.Shell.Conn.Slug + "/history" } hx-trigger="load, history:changed from:body" hx-swap="innerHTML"></div>
+				</div>
+				<div x-show="sideTab === 'saved'" class="flex-1 min-h-0 overflow-y-auto" id="saved-list">
+					@SavedList(m.Shell.Conn.Slug, m.Saved)
+				</div>
+			</aside>
 		</div>
-
-		@SQLPageScript()
+		<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css"/>
+		<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.css"/>
+		<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+		<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
+		<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.js"></script>
+		<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/sql-hint.min.js"></script>
+		<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
+		<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js"></script>
+		<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/display/placeholder.min.js"></script>
+		<script defer src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+		<script defer src="/assets/js/plan.js"></script>
+		<script defer src="/assets/js/sql.js"></script>
 	}
 }
 
-templ SQLPageScript() {
-	<script>
-		(function () {
-			var form = document.getElementById('sql-runner-form');
-			if (!form) return;
-
-			form.addEventListener('keydown', function (e) {
-				if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-					e.preventDefault();
-					if (window.htmx) {
-						window.htmx.trigger(form, 'submit');
-					} else {
-						form.submit();
-					}
-				}
-			});
-
-			var clearBtn = form.querySelector('[data-sql-reset]');
-			var results = document.getElementById('sql-results');
-			if (clearBtn && results) {
-				clearBtn.addEventListener('click', function () {
-					results.innerHTML = '<div class="alert alert-info text-sm"><span>Query output will appear here.</span></div>';
-				});
+templ QueryResult(m QueryModel) {
+	if m.Blocked {
+		@ResultNotice("lock", "warning", "Blocked: this connection is read-only", "The statement would change data or schema. Edit the connection to allow writes.")
+	} else if m.Confirm {
+		<div class="p-4 overflow-y-auto">
+			<div class="confirm-card">
+				<div class="flex items-start gap-3">
+					<span class="text-warning mt-0.5">
+						@views.Icon("alert", "w-5 h-5")
+					</span>
+					<div class="flex-1 min-w-0 space-y-2">
+						<p class="font-semibold">
+							if m.Info.Destructive {
+								This statement is destructive
+							} else {
+								This statement changes the database
+							}
+						</p>
+						if m.DryRunError != "" {
+							<p class="text-sm text-error font-mono break-all">Dry run failed: { m.DryRunError }</p>
+						} else if string(m.Info.Kind) == "write" {
+							<p class="text-sm">
+								Dry run inside a rolled-back transaction:
+								<strong class="tabular-nums">{ views.Thousands(m.DryRunRows) }</strong>
+								if m.DryRunRows == 1 {
+									row
+								} else {
+									rows
+								}
+								would be affected.
+							</p>
+						} else {
+							<p class="text-sm">Schema changes are applied immediately and may not be reversible.</p>
+						}
+						<pre class="code-block max-h-40 text-xs">{ Truncate(m.Query, 2000) }</pre>
+						<div class="flex gap-2 pt-1">
+							<button type="button" class="btn btn-sm btn-error" x-on:click="run('confirm')">Run it for real</button>
+							<button type="button" class="btn btn-sm btn-ghost" x-on:click="clearResults()">Cancel</button>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	} else if m.Error != "" {
+		<div class="p-4 overflow-y-auto space-y-3" data-error={ m.Error }>
+			<div class="alert alert-error alert-soft items-start text-sm">
+				@views.Icon("alert", "w-4 h-4 mt-0.5")
+				<div class="min-w-0">
+					<p class="font-medium">Query failed</p>
+					<p class="font-mono text-xs mt-1 whitespace-pre-wrap break-all">{ m.Error }</p>
+				</div>
+			</div>
+			if m.AIEnabled {
+				<button type="button" class="btn btn-sm btn-primary btn-soft" x-on:click="aiFix($el.closest('[data-error]').dataset.error)" x-bind:disabled="busy.ai">
+					<span x-show="busy.ai" class="loading loading-spinner loading-xs"></span>
+					@views.Icon("sparkles", "w-3.5 h-3.5")
+					Fix with AI
+				</button>
 			}
-		})();
-	</script>
+		</div>
+	} else if !m.Result.HasRows {
+		@ResultNotice("check", "success", "Statement executed", fmt.Sprintf("%s rows affected · %s%s", views.Thousands(m.Result.RowsAffected), Duration(m.Result.Duration), m.Message))
+	} else {
+		<div class="flex-1 min-h-0 flex flex-col" x-data="resultView" data-result={ m.ResultJSON() } data-query={ m.Query }>
+			<div class="result-bar">
+				<div class="flex items-center gap-0.5">
+					<button type="button" class="result-tab" x-bind:class="tab === 'table' && 'result-tab-active'" x-on:click="tab = 'table'">
+						@views.Icon("table", "w-3.5 h-3.5")
+						Results
+					</button>
+					<button type="button" class="result-tab" x-bind:class="tab === 'chart' && 'result-tab-active'" x-on:click="showChart()">
+						@views.Icon("chart", "w-3.5 h-3.5")
+						Chart
+					</button>
+					if m.AIEnabled {
+						<button type="button" class="result-tab" x-bind:class="tab === 'ask' && 'result-tab-active'" x-on:click="tab = 'ask'; $nextTick(() => $refs.ask.focus())">
+							@views.Icon("sparkles", "w-3.5 h-3.5")
+							Ask AI
+						</button>
+					}
+				</div>
+				<span class="text-xs text-success flex items-center gap-1">
+					@views.Icon("check", "w-3.5 h-3.5")
+					{ views.Thousands(int64(len(m.Result.Rows))) } rows · { Duration(m.Result.Duration) }
+				</span>
+				if m.Result.Truncated {
+					<span class="badge badge-warning badge-xs" title="Only the first rows are shown; export to get everything.">first { strconv.Itoa(len(m.Result.Rows)) } rows</span>
+				}
+				if m.Message != "" {
+					<span class="text-xs text-base-content/60">{ m.Message }</span>
+				}
+				<div class="ml-auto flex items-center gap-1">
+					<button type="button" class="btn btn-xs btn-ghost" x-on:click="exportAs('csv')">
+						@views.Icon("download", "w-3 h-3")
+						CSV
+					</button>
+					<button type="button" class="btn btn-xs btn-ghost" x-on:click="exportAs('json')">JSON</button>
+					<button type="button" class="btn btn-xs btn-ghost" x-on:click="copyTSV()" title="Copy as tab-separated values (paste into a spreadsheet)">
+						@views.Icon("copy", "w-3 h-3")
+						Copy
+					</button>
+				</div>
+			</div>
+			<div x-show="tab === 'table'" class="flex-1 min-h-0 overflow-auto grid-scroll">
+				@ResultTable(m)
+			</div>
+			<div x-show="tab === 'chart'" x-cloak class="flex-1 min-h-0 flex flex-col p-3 gap-2">
+				<div class="flex flex-wrap items-center gap-2 text-xs">
+					<select class="select select-xs w-auto" x-model="chart.type" x-on:change="drawChart()">
+						<option value="bar">Bar</option>
+						<option value="line">Line</option>
+						<option value="pie">Pie</option>
+						<option value="scatter">Scatter</option>
+					</select>
+					<span class="text-base-content/50">X</span>
+					<select class="select select-xs w-auto font-mono" x-model="chart.x" x-on:change="drawChart()">
+						<template x-for="c in columns" x-bind:key="c"><option x-bind:value="c" x-text="c" x-bind:selected="c === chart.x"></option></template>
+					</select>
+					<span class="text-base-content/50">Y</span>
+					<template x-for="c in numericColumns()" x-bind:key="'y-' + c">
+						<label class="flex items-center gap-1 font-mono"><input type="checkbox" class="checkbox checkbox-xs" x-bind:value="c" x-model="chart.y" x-on:change="drawChart()"/><span x-text="c"></span></label>
+					</template>
+					<span x-show="numericColumns().length === 0" class="text-warning">No numeric column to plot.</span>
+				</div>
+				<div class="flex-1 min-h-0 relative"><canvas x-ref="canvas"></canvas></div>
+			</div>
+			if m.AIEnabled {
+				<div x-show="tab === 'ask'" x-cloak class="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+					<form class="flex gap-2" x-on:submit.prevent="ask()">
+						<input x-ref="ask" type="text" class="input input-sm flex-1" placeholder="Ask about these results: “which country grew fastest?”" x-model="question"/>
+						<button class="btn btn-sm btn-primary" x-bind:disabled="asking || !question.trim()">
+							<span x-show="asking" class="loading loading-spinner loading-xs"></span>
+							Ask
+						</button>
+					</form>
+					<template x-for="(a, i) in answers" x-bind:key="i">
+						<div class="panel p-3 text-sm">
+							<p class="font-medium mb-1.5" x-text="a.q"></p>
+							<p class="whitespace-pre-wrap text-base-content/80 leading-relaxed" x-text="a.a"></p>
+						</div>
+					</template>
+				</div>
+			}
+		</div>
+	}
+}
+
+templ ResultTable(m QueryModel) {
+	<table class="data-grid">
+		<thead>
+			<tr>
+				<th class="row-num-head">#</th>
+				for i, c := range m.Result.Columns {
+					<th>
+						<span class="col-head cursor-default">
+							<span class="col-name">{ c }</span>
+							if i < len(m.Result.ColumnTypes) {
+								<span class="col-type">{ ShortType(lower(m.Result.ColumnTypes[i])) }</span>
+							}
+						</span>
+					</th>
+				}
+			</tr>
+		</thead>
+		<tbody>
+			if len(m.Result.Rows) == 0 {
+				<tr><td colspan={ strconv.Itoa(len(m.Result.Columns) + 1) } class="py-12 text-center text-base-content/50">The query returned no rows.</td></tr>
+			}
+			for i, row := range m.Result.Rows {
+				<tr>
+					<td class="row-num">{ strconv.Itoa(i + 1) }</td>
+					for j, cell := range row {
+						<td class={ resultCellClass(m, j) } title={ Truncate(cell.V, 600) }>
+							if cell.Null {
+								<span class="null-badge">NULL</span>
+							} else {
+								{ Truncate(cell.V, 120) }
+							}
+						</td>
+					}
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+func resultCellClass(m QueryModel, i int) string {
+	if i >= len(m.Result.ColumnTypes) {
+		return ""
+	}
+	return CellClass(GridColumn{Type: m.Result.ColumnTypes[i]})
+}
+
+templ ResultNotice(icon string, tone string, title string, detail string) {
+	<div class="p-4">
+		<div class={ "alert alert-soft text-sm", "alert-" + tone }>
+			@views.Icon(icon, "w-4 h-4")
+			<div>
+				<p class="font-medium">{ title }</p>
+				<p class="text-xs opacity-80">{ detail }</p>
+			</div>
+		</div>
+	</div>
+}
+
+templ PlanResult(plan string, dialect string, analyze bool) {
+	<div class="flex-1 min-h-0 overflow-auto p-4">
+		<div class="flex items-center gap-2 mb-3">
+			@views.Icon("zap", "w-4 h-4 text-warning")
+			<span class="font-semibold text-sm">
+				if analyze {
+					Query plan (EXPLAIN ANALYZE)
+				} else {
+					Query plan (estimated)
+				}
+			</span>
+		</div>
+		<div class="plan-view" data-plan={ plan } data-dialect={ dialect } x-data x-init="window.VisionPlan && VisionPlan.render($el)"></div>
+	</div>
+}
+
+templ HistoryList(items []store.HistoryEntry) {
+	if len(items) == 0 {
+		<p class="p-4 text-xs text-center text-base-content/50">Queries you run show up here.</p>
+	}
+	for _, h := range items {
+		<button type="button" class="history-item" data-query={ h.Query } x-on:click="load($el.dataset.query)">
+			<span class="flex items-center gap-1.5 text-[11px] text-base-content/50">
+				if h.Status == "ok" {
+					<span class="status-dot status-ok"></span>
+				} else {
+					<span class="status-dot status-bad"></span>
+				}
+				if h.Source == "ai" {
+					<span class="text-primary">AI</span>
+				}
+				<span>{ Ago(h.CreatedAt) }</span>
+				<span class="ml-auto tabular-nums">{ fmt.Sprintf("%d ms", h.DurationMS) }</span>
+			</span>
+			<code class="history-sql">{ Truncate(h.Query, 300) }</code>
+			if h.Error != "" {
+				<span class="text-[11px] text-error truncate block">{ h.Error }</span>
+			}
+		</button>
+	}
+}
+
+templ SavedList(slug string, items []store.SavedQuery) {
+	if len(items) == 0 {
+		<p class="p-4 text-xs text-center text-base-content/50">Save a query with the bookmark button to keep it here.</p>
+	}
+	for _, s := range items {
+		<div class="history-item group">
+			<div class="flex items-center gap-1.5">
+				<button type="button" class="text-left flex-1 min-w-0" data-query={ s.Query } x-on:click="load($el.dataset.query)">
+					<span class="text-sm font-medium truncate block">{ s.Name }</span>
+				</button>
+				<button
+					type="button"
+					class="btn btn-ghost btn-xs btn-square opacity-0 group-hover:opacity-100"
+					title="Delete"
+					hx-post={ fmt.Sprintf("/connections/%s/saved/%d/delete", slug, s.ID) }
+					hx-target="#saved-list"
+					hx-swap="innerHTML"
+				>
+					@views.Icon("trash", "w-3 h-3")
+				</button>
+			</div>
+			<code class="history-sql">{ Truncate(s.Query, 200) }</code>
+		</div>
+	}
 }

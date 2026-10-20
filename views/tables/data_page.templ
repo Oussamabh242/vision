@@ -1,0 +1,389 @@
+package tables
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/Oussamabh242/vision/internal/databases/types"
+	"github.com/Oussamabh242/vision/views"
+)
+
+templ DataPage(s views.Shell, g GridModel) {
+	@views.AppShell(s) {
+		<div class="h-full flex flex-col min-h-0">
+			@TableTabs(g.Slug, g.Table, "data", g.Kind)
+			@GridRegion(g)
+		</div>
+		@RowDrawer()
+		<script defer src="/assets/js/grid.js"></script>
+	}
+}
+
+templ TableTabs(slug string, table string, active string, kind string) {
+	<div class="tabs-bar">
+		<div class="flex items-center gap-2 min-w-0 mr-3">
+			if kind == "view" {
+				@views.Icon("view", "w-4 h-4 text-info")
+			} else {
+				@views.Icon("table", "w-4 h-4 text-primary")
+			}
+			<h1 class="font-semibold font-mono truncate">{ table }</h1>
+		</div>
+		<a href={ templ.URL(fmt.Sprintf("/connections/%s/tables/%s", slug, table)) } class={ "tab-link", templ.KV("tab-link-active", active == "data") }>
+			@views.Icon("table", "w-3.5 h-3.5")
+			Data
+		</a>
+		<a href={ templ.URL(fmt.Sprintf("/connections/%s/tables/%s/schema", slug, table)) } class={ "tab-link", templ.KV("tab-link-active", active == "schema") }>
+			@views.Icon("columns", "w-3.5 h-3.5")
+			Structure
+		</a>
+		<a href={ templ.URL(fmt.Sprintf("/connections/%s/erd?focus=%s", slug, table)) } class="tab-link">
+			@views.Icon("graph", "w-3.5 h-3.5")
+			Relations
+		</a>
+		<a href={ templ.URL(fmt.Sprintf("/connections/%s/sql?table=%s", slug, table)) } class="tab-link">
+			@views.Icon("terminal", "w-3.5 h-3.5")
+			Query
+		</a>
+	</div>
+}
+
+templ GridRegion(g GridModel) {
+	<section id="grid" class="flex-1 min-h-0 flex flex-col" x-data="grid" data-state={ g.StateJSON() }>
+		<div class="grid-toolbar">
+			<div class="relative">
+				<button type="button" class={ "btn btn-sm", templ.KV("btn-primary btn-soft", len(g.Filters) > 0) } x-on:click="toggle('filter')">
+					@views.Icon("filter", "w-3.5 h-3.5")
+					Filter
+					if len(g.Filters) > 0 {
+						<span class="badge badge-xs badge-primary">{ strconv.Itoa(len(g.Filters)) }</span>
+					}
+				</button>
+				@FilterPanel()
+			</div>
+			<div class="relative">
+				<button type="button" class="btn btn-sm" x-on:click="toggle('columns')">
+					@views.Icon("columns", "w-3.5 h-3.5")
+					Columns
+					<span class="text-xs opacity-60" x-show="hidden.length" x-text="'−' + hidden.length"></span>
+				</button>
+				<div x-show="panel === 'columns'" x-cloak x-on:click.outside="panel = ''" class="popover w-64">
+					<div class="flex items-center justify-between mb-2">
+						<span class="section-label">Visible columns</span>
+						<button type="button" class="link link-hover text-xs" x-on:click="hidden = []; saveHidden()">Show all</button>
+					</div>
+					<div class="max-h-72 overflow-y-auto space-y-0.5">
+						for _, c := range g.Columns {
+							<label class="flex items-center gap-2 px-1.5 py-1 rounded hover:bg-base-200 cursor-pointer text-sm">
+								<input type="checkbox" class="checkbox checkbox-xs" x-bind:checked={ "!hidden.includes(" + views.JSON(c.Name) + ")" } x-on:change={ "toggleColumn(" + views.JSON(c.Name) + ")" }/>
+								<span class="font-mono truncate">{ c.Name }</span>
+							</label>
+						}
+					</div>
+				</div>
+			</div>
+			<span class="text-xs text-base-content/50 tabular-nums hidden md:inline">
+				{ g.RangeLabel() }
+				if g.Duration > 0 {
+					· { Duration(g.Duration) }
+				}
+			</span>
+			<span id="grid-loading" class="loading loading-spinner loading-xs htmx-indicator"></span>
+			<div class="ml-auto flex items-center gap-1.5">
+				<button type="button" class="btn btn-sm btn-ghost btn-square" title="Reload" x-on:click="reload()">
+					@views.Icon("refresh", "w-3.5 h-3.5")
+				</button>
+				<div class="relative">
+					<button type="button" class="btn btn-sm btn-ghost" x-on:click="toggle('export')">
+						@views.Icon("download", "w-3.5 h-3.5")
+						Export
+					</button>
+					<div x-show="panel === 'export'" x-cloak x-on:click.outside="panel = ''" class="popover right-0 left-auto w-56">
+						<p class="section-label mb-1.5">All matching rows</p>
+						<a class="menu-item" href={ templ.URL(g.ExportURL("csv")) } download>CSV</a>
+						<a class="menu-item" href={ templ.URL(g.ExportURL("json")) } download>JSON</a>
+						<a class="menu-item" href={ templ.URL(g.ExportURL("sql")) } download>SQL INSERT statements</a>
+					</div>
+				</div>
+				if g.Editable() {
+					<button type="button" class="btn btn-sm btn-primary" x-on:click="$store.row.openCreate()">
+						@views.Icon("plus", "w-3.5 h-3.5")
+						Add row
+					</button>
+				}
+			</div>
+		</div>
+		if len(g.Filters) > 0 {
+			<div class="flex flex-wrap items-center gap-1.5 px-4 pb-2">
+				for i, f := range g.Filters {
+					<span class="filter-chip">
+						if i > 0 {
+							<span class="opacity-50 uppercase text-[10px]">{ f.Join }</span>
+						}
+						<span class="font-mono">{ f.Col }</span>
+						<span class="opacity-60">{ OpLabel(f.Op) }</span>
+						if f.Op != "is_null" && f.Op != "not_null" {
+							<span class="font-mono text-primary">{ Truncate(f.Value, 40) }</span>
+						}
+						<button type="button" class="opacity-50 hover:opacity-100" x-on:click={ fmt.Sprintf("removeFilter(%d)", i) } title="Remove filter">
+							@views.Icon("x", "w-3 h-3")
+						</button>
+					</span>
+				}
+				<button type="button" class="link link-hover text-xs text-base-content/60" x-on:click="filters = []; apply()">Clear all</button>
+			</div>
+		}
+		<div class="flex-1 min-h-0 overflow-auto grid-scroll" id="grid-scroll">
+			if g.Error != "" {
+				<div class="p-6">
+					<div class="alert alert-error alert-soft text-sm items-start">
+						@views.Icon("alert", "w-4 h-4 mt-0.5")
+						<div>
+							<p class="font-medium">Could not load rows</p>
+							<p class="font-mono text-xs mt-1 break-all">{ g.Error }</p>
+						</div>
+					</div>
+				</div>
+			} else {
+				@GridTable(g)
+			}
+		</div>
+		<footer class="grid-footer">
+			<span class="tabular-nums">{ g.RangeLabel() }</span>
+			if g.TotalEstimated {
+				<span class="badge badge-ghost badge-xs" title="Row count is the planner's estimate; exact counting a table this size is slow.">estimate</span>
+			}
+			<div class="ml-auto flex items-center gap-2">
+				<select class="select select-xs w-auto" aria-label="Rows per page" x-on:change="setSize($event.target.value)">
+					for _, n := range []int{25, 50, 100, 250, 500} {
+						<option value={ strconv.Itoa(n) } selected?={ g.Size == n }>{ strconv.Itoa(n) } / page</option>
+					}
+				</select>
+				<div class="join">
+					@PageLink(g, "chevron-left", g.Page-1, !g.HasPrev(), "Previous page")
+					<span class="join-item btn btn-xs pointer-events-none tabular-nums">
+						if g.TotalKnown {
+							{ fmt.Sprintf("%s / %s", views.Thousands(int64(g.Page)), views.Thousands(int64(g.TotalPages()))) }
+						} else {
+							{ "page " + strconv.Itoa(g.Page) }
+						}
+					</span>
+					@PageLink(g, "chevron-right", g.Page+1, !g.HasNext(), "Next page")
+				</div>
+			</div>
+		</footer>
+		<div id="grid-data" hidden data-json={ g.DataJSON() }></div>
+	</section>
+}
+
+templ PageLink(g GridModel, icon string, page int, disabled bool, label string) {
+	if disabled {
+		<span class="join-item btn btn-xs btn-disabled" aria-disabled="true" aria-label={ label }>
+			@views.Icon(icon, "w-3.5 h-3.5")
+		</span>
+	} else {
+		<a
+			class="join-item btn btn-xs"
+			href={ templ.URL(g.PageURL(page)) }
+			hx-get={ g.PageURL(page) }
+			hx-target="#grid"
+			hx-push-url="true"
+			hx-indicator="#grid-loading"
+			aria-label={ label }
+		>
+			@views.Icon(icon, "w-3.5 h-3.5")
+		</a>
+	}
+}
+
+templ FilterPanel() {
+	<div x-show="panel === 'filter'" x-cloak x-on:click.outside="panel = ''" class="popover w-[min(44rem,calc(100vw-2rem))]" x-on:keydown.enter.prevent="apply()">
+		<div class="space-y-2">
+			<template x-if="filters.length === 0">
+				<p class="text-sm text-base-content/60 py-1">No filters. Add one to narrow the rows.</p>
+			</template>
+			<template x-for="(f, i) in filters" x-bind:key="i">
+				<div class="flex flex-wrap sm:flex-nowrap items-center gap-1.5">
+					<div class="w-16 shrink-0">
+						<span x-show="i === 0" class="text-xs text-base-content/60 pl-1">where</span>
+						<select x-show="i > 0" class="select select-xs w-full" x-model="f.join">
+							<option value="and">and</option>
+							<option value="or">or</option>
+						</select>
+					</div>
+					<select class="select select-xs flex-1 min-w-32 font-mono" x-model="f.col">
+						<template x-for="c in columns" x-bind:key="c.name">
+							<option x-bind:value="c.name" x-text="c.name" x-bind:selected="c.name === f.col"></option>
+						</template>
+					</select>
+					<select class="select select-xs w-32" x-model="f.op">
+						<option value="equals">=</option>
+						<option value="not_equals">≠</option>
+						<option value="contains">contains</option>
+						<option value="starts">starts with</option>
+						<option value="ends">ends with</option>
+						<option value="gt">&gt;</option>
+						<option value="gte">≥</option>
+						<option value="lt">&lt;</option>
+						<option value="lte">≤</option>
+						<option value="in">in (a,b,c)</option>
+						<option value="is_null">is null</option>
+						<option value="not_null">is not null</option>
+					</select>
+					<input type="text" class="input input-xs flex-[2] min-w-32 font-mono" placeholder="value" x-model="f.value" x-bind:disabled="f.op === 'is_null' || f.op === 'not_null'"/>
+					<button type="button" class="btn btn-ghost btn-xs btn-square" x-on:click="filters.splice(i, 1)" title="Remove">
+						@views.Icon("x", "w-3.5 h-3.5")
+					</button>
+				</div>
+			</template>
+		</div>
+		<div class="flex items-center gap-2 mt-3 pt-3 border-t border-base-300">
+			<button type="button" class="btn btn-xs" x-on:click="addFilter()">
+				@views.Icon("plus", "w-3 h-3")
+				Add filter
+			</button>
+			<button type="button" class="link link-hover text-xs text-base-content/60" x-show="filters.length" x-on:click="filters = []">Clear</button>
+			<button type="button" class="btn btn-xs btn-primary ml-auto" x-on:click="apply()">Apply</button>
+		</div>
+	</div>
+}
+
+templ GridTable(g GridModel) {
+	<table class="data-grid" id="grid-table">
+		<thead>
+			<tr>
+				<th class="row-num-head">#</th>
+				for _, c := range g.Columns {
+					<th data-col={ c.Name } x-show={ "!hidden.includes(" + views.JSON(c.Name) + ")" }>
+						<a
+							href={ templ.URL(g.SortURL(c.Name)) }
+							hx-get={ g.SortURL(c.Name) }
+							hx-target="#grid"
+							hx-push-url="true"
+							hx-indicator="#grid-loading"
+							class="col-head"
+							title={ c.Name + " · " + c.Type }
+						>
+							<span class="flex items-center gap-1">
+								if c.PK {
+									@views.Icon("key", "w-3 h-3 text-warning")
+								} else if c.FKTable != "" {
+									@views.Icon("link", "w-3 h-3 text-info")
+								}
+								<span class="col-name">{ c.Name }</span>
+								if g.Sort == c.Name {
+									if g.Dir == "desc" {
+										<span class="text-primary">↓</span>
+									} else {
+										<span class="text-primary">↑</span>
+									}
+								}
+							</span>
+							<span class="col-type">{ ShortType(c.Type) }</span>
+						</a>
+					</th>
+				}
+			</tr>
+		</thead>
+		<tbody>
+			if len(g.Rows) == 0 {
+				<tr>
+					<td colspan={ strconv.Itoa(len(g.Columns) + 1) }>
+						<div class="py-16 text-center text-base-content/60">
+							<p class="font-medium">No rows</p>
+							if len(g.Filters) > 0 {
+								<p class="text-sm mt-1">No row matches these filters.</p>
+							}
+						</div>
+					</td>
+				</tr>
+			}
+			for i, row := range g.Rows {
+				<tr x-on:click={ fmt.Sprintf("$store.row.open(%d)", i) }>
+					<td class="row-num">{ strconv.Itoa(g.From() + i) }</td>
+					for j, cell := range row {
+						@Cell(g, g.Columns[j], cell)
+					}
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+templ Cell(g GridModel, col GridColumn, cell types.Cell) {
+	<td class={ CellClass(col) } data-col={ col.Name } x-show={ "!hidden.includes(" + views.JSON(col.Name) + ")" } title={ Truncate(cell.V, 600) }>
+		if cell.Null {
+			<span class="null-badge">NULL</span>
+		} else if col.FKTable != "" {
+			<a href={ templ.URL(g.FKURL(col, cell.V)) } class="fk-link" x-on:click.stop title={ "Open " + col.FKTable + " where " + col.FKColumn + " = " + cell.V }>
+				{ Truncate(cell.V, 80) }
+				@views.Icon("arrow-up-right", "w-3 h-3")
+			</a>
+		} else if CellClass(col) == "cell-bool" {
+			<span class={ templ.KV("text-success", cell.V == "true"), templ.KV("text-base-content/50", cell.V != "true") }>{ cell.V }</span>
+		} else {
+			{ Truncate(cell.V, 80) }
+		}
+	</td>
+}
+
+templ RowDrawer() {
+	<div x-data x-show="$store.row.isOpen" x-cloak class="drawer-backdrop" x-on:click.self="$store.row.close()" x-on:keydown.escape.window="$store.row.close()" x-transition.opacity.duration.120ms>
+		<aside class="row-drawer" x-show="$store.row.isOpen" x-transition:enter="transition ease-out duration-150" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0">
+			<div class="px-5 py-3.5 border-b border-base-300 flex items-center gap-3">
+				<div class="min-w-0 flex-1">
+					<p class="text-[11px] uppercase tracking-wider text-base-content/50" x-text="$store.row.mode === 'create' ? 'New row' : 'Row'"></p>
+					<p class="font-semibold font-mono truncate" x-text="$store.row.title"></p>
+				</div>
+				<button type="button" class="btn btn-ghost btn-sm btn-square" title="Copy as JSON" x-show="$store.row.mode === 'edit'" x-on:click="$store.row.copyJSON()">
+					@views.Icon("braces", "w-4 h-4")
+				</button>
+				<button type="button" class="btn btn-ghost btn-sm btn-square" title="Duplicate" x-show="$store.row.mode === 'edit' && $store.row.canAdd" x-on:click="$store.row.duplicate()">
+					@views.Icon("copy", "w-4 h-4")
+				</button>
+				<button type="button" class="btn btn-ghost btn-sm btn-square" x-on:click="$store.row.close()" title="Close">
+					@views.Icon("x", "w-4 h-4")
+				</button>
+			</div>
+			<div x-show="$store.row.notice" class="px-5 py-2 text-xs border-b border-base-300 bg-warning/10 text-warning" x-text="$store.row.notice"></div>
+			<form class="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-3" x-on:submit.prevent="$store.row.save()">
+				<template x-for="(f, i) in $store.row.fields" x-bind:key="f.name">
+					<div class="field-row">
+						<div class="flex items-center gap-1.5 mb-1">
+							<span class="font-mono text-xs font-medium" x-text="f.name"></span>
+							<span class="text-[10px] text-base-content/40 font-mono" x-text="f.type"></span>
+							<span x-show="f.pk" class="badge badge-warning badge-xs">PK</span>
+							<a x-show="f.fkTable && f.kind === 'value' && $store.row.mode === 'edit'" x-bind:href="$store.row.fkHref(f)" class="badge badge-info badge-xs gap-0.5" title="Open referenced row">
+								<span x-text="'→ ' + f.fkTable"></span>
+							</a>
+							<div class="ml-auto flex items-center gap-1" x-show="$store.row.writable">
+								<button type="button" class="kind-btn" x-show="f.nullable" x-bind:class="f.kind === 'null' && 'kind-btn-on'" x-on:click="f.kind = f.kind === 'null' ? 'value' : 'null'">NULL</button>
+								<button type="button" class="kind-btn" x-show="$store.row.mode === 'create'" x-bind:class="f.kind === 'default' && 'kind-btn-on'" x-on:click="f.kind = f.kind === 'default' ? 'value' : 'default'" x-bind:title="f.default ? 'default: ' + f.default : 'let the database decide'">DEFAULT</button>
+							</div>
+						</div>
+						<template x-if="f.multiline">
+							<textarea class="textarea textarea-sm w-full font-mono text-xs leading-relaxed" rows="5" x-model="f.value" x-on:input="f.kind = 'value'" x-bind:readonly="!$store.row.writable" x-bind:placeholder="f.kind === 'null' ? 'NULL' : (f.kind === 'default' ? (f.default || 'DEFAULT') : '')" x-bind:class="f.kind !== 'value' && 'opacity-50'"></textarea>
+						</template>
+						<template x-if="!f.multiline">
+							<input type="text" class="input input-sm w-full font-mono text-xs" x-model="f.value" x-on:input="f.kind = 'value'" x-bind:readonly="!$store.row.writable" x-bind:placeholder="f.kind === 'null' ? 'NULL' : (f.kind === 'default' ? (f.default || 'DEFAULT') : '')" x-bind:class="f.kind !== 'value' && 'opacity-50'"/>
+						</template>
+					</div>
+				</template>
+				<button type="submit" class="hidden"></button>
+			</form>
+			<div x-show="$store.row.error" class="mx-5 mb-3 alert alert-error alert-soft text-xs font-mono break-all" x-text="$store.row.error"></div>
+			<div class="px-5 py-3 border-t border-base-300 flex items-center gap-2 bg-base-200/40" x-show="$store.row.writable">
+				<button type="button" class="btn btn-sm btn-ghost text-error" x-show="$store.row.mode === 'edit'" x-on:click="$store.row.remove()" x-bind:disabled="$store.row.busy">
+					@views.Icon("trash", "w-3.5 h-3.5")
+					Delete
+				</button>
+				<span class="text-xs text-base-content/50 ml-auto" x-show="$store.row.dirty()">Unsaved changes</span>
+				<button type="button" class="btn btn-sm btn-primary" x-bind:class="!$store.row.dirty() && 'ml-auto'" x-on:click="$store.row.save()" x-bind:disabled="$store.row.busy">
+					<span x-show="$store.row.busy" class="loading loading-spinner loading-xs"></span>
+					<span x-text="$store.row.mode === 'create' ? 'Insert row' : 'Save changes'"></span>
+					<kbd class="kbd kbd-xs opacity-70">⌘↵</kbd>
+				</button>
+			</div>
+		</aside>
+	</div>
+}

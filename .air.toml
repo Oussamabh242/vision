@@ -34,4 +34,4 @@ tmp_dir = "tmp"
 [proxy]
   enabled = true
   proxy_port = 8383
-  app_port = 8282
+  app_port = 3000

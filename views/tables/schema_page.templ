@@ -7,117 +7,122 @@ import (
 	"github.com/Oussamabh242/vision/views"
 )
 
-templ SchemaPage(slug string, connTitle string, tables []types.TableItem, activeTable string, schema types.TableSchema) {
-	@views.Layout(connTitle + " — Schema") {
-		<div class="drawer lg:drawer-open h-screen overflow-hidden bg-base-100">
-			<input id="tables-drawer" type="checkbox" class="drawer-toggle"/>
-			<div class="drawer-content flex flex-col h-full min-h-0 min-w-0 overflow-hidden">
-				<header class="navbar h-12 min-h-0 px-3 bg-base-100 border-b border-base-300">
-					<div class="flex-none lg:hidden">
-						<label for="tables-drawer" class="btn btn-ghost btn-square" aria-label="Open tables sidebar">
-							<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
-							</svg>
-						</label>
-					</div>
-					<div class="flex-1 min-w-0">
-						<div class="breadcrumbs text-xs">
-							<ul>
-								<li><a href={ templ.URL(fmt.Sprintf("/connections/%s", slug)) }>{ connTitle }</a></li>
-								<li><a href={ templ.URL(fmt.Sprintf("/connections/%s/tables/%s", slug, activeTable)) }>{ activeTable }</a></li>
-								<li><span class="font-medium">Schema</span></li>
-							</ul>
+templ SchemaPage(s views.Shell, slug string, schema types.TableSchema) {
+	@views.AppShell(s) {
+		<div class="h-full flex flex-col min-h-0">
+			@TableTabs(slug, schema.TableName, "schema", schema.Kind)
+			<div class="flex-1 min-h-0 overflow-y-auto">
+				<div class="max-w-6xl px-5 py-5 space-y-6">
+					<section>
+						<h2 class="section-title">Columns <span class="opacity-50 font-normal">{ fmt.Sprint(len(schema.Columns)) }</span></h2>
+						<div class="panel overflow-x-auto">
+							<table class="table table-sm schema-table">
+								<thead>
+									<tr><th>Column</th><th>Type</th><th>Nullable</th><th>Default</th><th>Keys</th><th>References</th></tr>
+								</thead>
+								<tbody>
+									for _, col := range schema.Columns {
+										<tr>
+											<td class="font-mono font-medium whitespace-nowrap">
+												<span class="inline-flex items-center gap-1.5">
+													if col.IsPrimaryKey {
+														@views.Icon("key", "w-3 h-3 text-warning")
+													}
+													{ col.Name }
+												</span>
+											</td>
+											<td class="font-mono text-xs text-secondary whitespace-nowrap">{ col.DataType }</td>
+											<td>
+												if col.IsNullable {
+													<span class="text-xs text-base-content/50">null</span>
+												} else {
+													<span class="badge badge-xs badge-outline">not null</span>
+												}
+											</td>
+											<td class="font-mono text-xs max-w-72 truncate" title={ col.DefaultValue }>
+												if col.DefaultValue != "" {
+													{ col.DefaultValue }
+												} else {
+													<span class="opacity-30">—</span>
+												}
+											</td>
+											<td>
+												<div class="flex gap-1">
+													if col.IsPrimaryKey {
+														<span class="badge badge-warning badge-xs">PK</span>
+													}
+													if col.IsUnique {
+														<span class="badge badge-secondary badge-xs">UNIQUE</span>
+													}
+													if col.ForeignTable != "" {
+														<span class="badge badge-info badge-xs">FK</span>
+													}
+												</div>
+											</td>
+											<td class="font-mono text-xs whitespace-nowrap">
+												if col.ForeignTable != "" {
+													<a class="link link-hover text-info" href={ templ.URL(fmt.Sprintf("/connections/%s/tables/%s/schema", slug, col.ForeignTable)) }>{ col.ForeignTable }.{ col.ForeignColumn }</a>
+												} else {
+													<span class="opacity-30">—</span>
+												}
+											</td>
+										</tr>
+									}
+								</tbody>
+							</table>
 						</div>
+					</section>
+					<div class="grid gap-6 lg:grid-cols-2">
+						<section>
+							<h2 class="section-title">Indexes <span class="opacity-50 font-normal">{ fmt.Sprint(len(schema.Indexes)) }</span></h2>
+							<div class="panel divide-y divide-base-300">
+								if len(schema.Indexes) == 0 {
+									<p class="p-4 text-sm text-base-content/50">No indexes.</p>
+								}
+								for _, ix := range schema.Indexes {
+									<div class="px-4 py-2.5">
+										<div class="flex items-center gap-2">
+											<span class="font-mono text-sm font-medium">{ ix.Name }</span>
+											if ix.IsPrimary {
+												<span class="badge badge-warning badge-xs">primary</span>
+											} else if ix.IsUnique {
+												<span class="badge badge-secondary badge-xs">unique</span>
+											}
+										</div>
+										<p class="font-mono text-xs text-base-content/60 mt-1 break-all">{ ix.Definition }</p>
+									</div>
+								}
+							</div>
+						</section>
+						<section>
+							<h2 class="section-title">Referenced by <span class="opacity-50 font-normal">{ fmt.Sprint(len(schema.References)) }</span></h2>
+							<div class="panel divide-y divide-base-300">
+								if len(schema.References) == 0 {
+									<p class="p-4 text-sm text-base-content/50">No other table points at this one.</p>
+								}
+								for _, ref := range schema.References {
+									<a class="flex items-center gap-2 px-4 py-2.5 hover:bg-base-200 text-sm" href={ templ.URL(fmt.Sprintf("/connections/%s/tables/%s/schema", slug, ref.Table)) }>
+										@views.Icon("link", "w-3.5 h-3.5 text-info")
+										<span class="font-mono">{ ref.Table }.{ ref.Column }</span>
+										<span class="opacity-40">→</span>
+										<span class="font-mono text-base-content/60">{ schema.TableName }.{ ref.RefColumn }</span>
+									</a>
+								}
+							</div>
+						</section>
 					</div>
-				</header>
-				<div class="flex-1 min-h-0 overflow-hidden">
-					<div class="h-full min-h-0 flex flex-col p-4 md:p-6">
-						<div id="data-grid" class="flex-1 min-h-0 overflow-auto">
-							@TableTabs(slug, activeTable, "schema")
-							@SchemaDetails(schema)
+					<section x-data="{ copied: false }">
+						<div class="flex items-center justify-between">
+							<h2 class="section-title">Definition</h2>
+							<button type="button" class="btn btn-xs btn-ghost" x-on:click="navigator.clipboard.writeText($refs.ddl.textContent); copied = true; setTimeout(() => copied = false, 1500)">
+								@views.Icon("copy", "w-3 h-3")
+								<span x-text="copied ? 'Copied' : 'Copy'">Copy</span>
+							</button>
 						</div>
-					</div>
+						<pre class="code-block" x-ref="ddl">{ schema.DDL }</pre>
+					</section>
 				</div>
-			</div>
-			<div class="drawer-side">
-				<label for="tables-drawer" aria-label="Close sidebar" class="drawer-overlay"></label>
-				@Sidebar(slug, connTitle, tables, activeTable, false)
 			</div>
 		</div>
 	}
-}
-
-templ SchemaDetails(schema types.TableSchema) {
-	<div class="rounded-box border border-base-300 bg-base-100 overflow-hidden">
-		<div class="px-4 py-3 border-b border-base-300 bg-base-200/70 flex flex-wrap items-center justify-between gap-2">
-			<div>
-				<h2 class="font-semibold">{ schema.TableName } schema</h2>
-				<p class="text-xs opacity-60">{ fmt.Sprintf("%d columns", len(schema.Columns)) }</p>
-			</div>
-		</div>
-		<div class="overflow-x-auto">
-			<table class="table table-sm">
-				<thead>
-					<tr>
-						<th>Column</th>
-						<th>Type</th>
-						<th>Nullable</th>
-						<th>Default</th>
-						<th>Key</th>
-						<th>Foreign key</th>
-					</tr>
-				</thead>
-				<tbody>
-					if len(schema.Columns) == 0 {
-						<tr>
-							<td colspan="6">
-								<div class="py-8 text-center opacity-60">No schema information found.</div>
-							</td>
-						</tr>
-					} else {
-						for _, col := range schema.Columns {
-							<tr>
-								<td class="font-mono font-medium whitespace-nowrap">{ col.Name }</td>
-								<td class="font-mono whitespace-nowrap">{ col.DataType }</td>
-								<td>
-									if col.IsNullable {
-										<span class="badge badge-ghost badge-sm">YES</span>
-									} else {
-										<span class="badge badge-warning badge-sm">NO</span>
-									}
-								</td>
-								<td class="font-mono max-w-80 truncate" title={ col.DefaultValue }>
-									if col.DefaultValue != "" {
-										{ col.DefaultValue }
-									} else {
-										<span class="opacity-40">—</span>
-									}
-								</td>
-								<td>
-									<div class="flex flex-wrap gap-1">
-										if col.IsPrimaryKey {
-											<span class="badge badge-primary badge-sm">PK</span>
-										}
-										if col.IsUnique {
-											<span class="badge badge-secondary badge-sm">UNIQUE</span>
-										}
-										if !col.IsPrimaryKey && !col.IsUnique {
-											<span class="opacity-40">—</span>
-										}
-									</div>
-								</td>
-								<td class="font-mono whitespace-nowrap">
-									if col.ForeignTable != "" {
-										{ fmt.Sprintf("%s.%s", col.ForeignTable, col.ForeignColumn) }
-									} else {
-										<span class="opacity-40">—</span>
-									}
-								</td>
-							</tr>
-						}
-					}
-				</tbody>
-			</table>
-		</div>
-	</div>
 }
