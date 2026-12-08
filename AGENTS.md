@@ -30,31 +30,36 @@
 
 ```
 vision/
-├── cmd/
-│   └── main.go              # Application entry point, route registration, graceful shutdown
+├── cmd/main.go                   # Entry point, graceful shutdown
+├── handlers/
+│   ├── init.go                   # Registers handler groups
+│   ├── web/web.go                # Deps (logger, store, manager, AI), render/toast/JSON helpers
+│   ├── shared/                   # DatabaseConn model, form parsing, slugs
+│   ├── home/                     # Connections: list, create, edit, delete, test, status
+│   └── tables/                   # Connection workspace: overview, grid, rows, export, SQL, AI, ERD
 ├── internal/
-│   ├── config.go             # Config struct (Logger, DB), logger & http.Server factory
-│   ├── datasource/
-│   │   ├── sqlite.go         # SQLite connection factory (WAL, FK, sync pragmas)
-│   │   └── data.db           # SQLite database file (gitignored: no)
-│   ├── middlewares/
-│   │   └── logging.go        # HTTP request logging middleware
-│   └── server/
-│       └── server.go         # Server struct, NewServer(), Run(), Shutdown()
-├── views/
-│   ├── layout.templ          # Base HTML layout (head, body, CSS/HTMX script imports)
-│   ├── hello.templ           # Example page template
-│   ├── *_templ.go            # Generated Go code from .templ files (gitignored)
-├── static/
-│   └── input.css             # Tailwind CSS v4 entry point (@import "tailwindcss")
-├── assets/
-│   └── styles.css            # Compiled Tailwind output (served at /assets/)
-├── .air.toml                 # Air hot-reload configuration
-├── Makefile                  # Dev commands (dev, run, templ, server, css)
-├── Procfile                  # Overmind process definitions
-├── go.mod / go.sum           # Go module files
-├── package.json              # Node dependencies (tailwindcss, @tailwindcss/cli)
-└── pnpm-lock.yaml            # pnpm lock file
+│   ├── config.go                 # Logger, app DB location, http.Server factory
+│   ├── env/                      # Environment (AI providers, VISION_ADDR, VISION_DB, timeout)
+│   ├── ai/                       # Provider setup, prompts, schema context for prompts
+│   ├── datasource/sqlite.go      # Opens the app DB and runs migrations
+│   ├── store/                    # Saved connections, query history, saved queries
+│   ├── middlewares/              # Logging (with status), CSRF protection, security headers
+│   ├── server/                   # Mux, middleware chain, lifecycle
+│   └── databases/
+│       ├── ports/                # DatabasePort interface (every method takes ctx)
+│       ├── types/                # Shared types: ResultSet, Cell (with Null), filters, schema
+│       ├── sqlguard/             # Read/write/DDL classifier for SQL text
+│       ├── manager/              # Pool per connection (locked, single dial), schema graph cache
+│       └── adapters/
+│           ├── common/           # Scanning, row caps, read-only and dry-run execution
+│           ├── postgres/         # pg_catalog based adapter
+│           └── sqlite/           # PRAGMA based adapter
+├── views/                        # Templ components (shell, home, tables/*)
+├── static/input.css              # Tailwind + daisyUI themes ("vision" dark, "vision-light")
+└── assets/
+    ├── js/                       # app.js (palette, toasts), grid.js, sql.js, plan.js, erd.js
+    ├── favicon.svg
+    └── styles.css                # Compiled Tailwind output (gitignored)
 ```
 
 ---
@@ -64,15 +69,15 @@ vision/
 ### Routing
 
 - Routes are registered using Go 1.22+ pattern syntax on `http.ServeMux` (e.g., `GET /`, `GET /assets/`).
-- Route handlers are defined in `cmd/main.go`, directly on the server's `Mux` field.
+- Route handlers live in `handlers/<group>/` and register themselves in their `Register()` method.
 - Static assets are served from `./assets/` via `http.FileServer`, mounted at `/assets/`.
 
 ### Server Setup
 
 - The `Server` struct in `internal/server/server.go` wraps `*http.Server`, `*http.ServeMux`, and `*slog.Logger`.
 - `NewServer()` creates the mux, registers the static file handler, applies middleware, and builds the HTTP server via `internal.NewServer()`.
-- The server factory in `internal/config.go` sets sane timeouts: `ReadHeaderTimeout: 5s`, `ReadTimeout: 10s`, `WriteTimeout: 10s`, `IdleTimeout: 60s`.
-- Default port is `:3000`.
+- The server factory in `internal/config.go` sets timeouts: `ReadHeaderTimeout: 5s`, `ReadTimeout: 30s`, `WriteTimeout: 10m` (exports), `IdleTimeout: 60s`. Queries have their own `VISION_QUERY_TIMEOUT`.
+- Default address is `127.0.0.1:3000` (`VISION_ADDR`). Do not bind to all interfaces by default.
 
 ### Graceful Shutdown
 
@@ -95,19 +100,20 @@ vision/
 
 ### Frontend Interactivity
 
-- HTMX v1.9.12 is loaded from CDN in the layout template.
-- HTMX loading-states extension is also loaded.
-- Use `hx-*` attributes in `.templ` files for dynamic behavior — no custom JS framework.
+- HTMX 1.9.12 (pinned, unpkg) swaps server-rendered fragments: the grid region, query results, history.
+- Alpine.js 3.14.1 (pinned) holds small client state: popovers, the row drawer store, the SQL workbench.
+  Components are registered on `alpine:init` from files in `assets/js/`, which load with `defer` before Alpine.
+- Page-specific libraries are loaded only on their page: CodeMirror 5 and Chart.js (SQL), ELK (ER diagram).
+- Pass data from templates to JS through `data-*` attributes (templ escapes them), not inline `<script>` interpolation.
+- Server responses can raise a toast with the `HX-Trigger` header (`web.Toast`).
 
 ### Database
 
-- SQLite via `jmoiron/sqlx` with `mattn/go-sqlite3` driver.
-- Connection setup in `internal/datasource/sqlite.go` applies production-ready PRAGMAs:
-  - `journal_mode=WAL` — concurrent reads with writes.
-  - `foreign_keys=ON` — enforce referential integrity.
-  - `synchronous=NORMAL` — balance durability and performance.
-- The DB file is at `internal/datasource/data.db`.
-- The `Config` struct holds the `*sqlx.DB` instance.
+- Vision's own data is SQLite (`sqlx` + `go-sqlite3`) at `VISION_DB`, default `<user config dir>/vision/vision.db`, never inside the repo.
+- Schema changes go in `internal/datasource/sqlite.go` as new entries at the end of `migrations` (applied once each, tracked in `schema_migrations`).
+- `shared.DatabaseType` is stored as an integer: append new engines, never reorder.
+- User databases are reached only through `ports.DatabasePort`. Adapters must quote identifiers, check column and table names against the catalog, whitelist keywords (sort direction, filter joins) and bind every value.
+- Ad-hoc SQL goes through `sqlguard.Classify` first. Read-only connections never run writes; destructive or staging/production writes need a dry-run confirmation.
 
 ### Logging
 
@@ -117,7 +123,7 @@ vision/
 ### Middleware
 
 - Middleware follows the `func(http.Handler) http.Handler` pattern (stdlib-compatible).
-- Applied in `server.NewServer()` by wrapping the mux.
+- Applied in `server.NewServer()` by wrapping the mux: CSRF protection (`http.CrossOriginProtection`), security headers, then logging.
 
 ---
 
@@ -162,7 +168,7 @@ go run ./cmd/main.go
 | Service          | Port  |
 | ---------------- | ----- |
 | Go HTTP server   | 3000  |
-| Air proxy        | 8383  |
+| Air proxy        | 8383 (→ 3000) |
 | Templ dev proxy  | 7331 (default) |
 
 ---
@@ -186,12 +192,13 @@ go run ./cmd/main.go
 
 ```bash
 go test ./...
+# PostgreSQL adapter tests need a disposable database:
+VISION_TEST_PG=localhost:5432:user:password:dbname go test ./internal/databases/...
 ```
 
-No test files exist yet. When adding tests:
-- Place test files next to the code they test (e.g., `server_test.go` in `internal/server/`).
-- Use Go's standard `testing` package.
-- For HTTP handler tests, use `net/http/httptest`.
+- Tests sit next to the code (`sqlguard_test.go`, `sqlite_test.go`, `postgres_test.go`).
+- Use Go's standard `testing` package; `net/http/httptest` for handlers.
+- Add a hostile-input case for any new code that builds SQL.
 
 ---
 

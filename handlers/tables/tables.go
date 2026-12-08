@@ -1,421 +1,315 @@
 package tables
 
 import (
-	"log/slog"
+	"context"
+	"errors"
 	"net/http"
 	"strings"
+	"time"
 
-	"github.com/Oussamabh242/vision/internal/ai"
+	"github.com/Oussamabh242/vision/handlers/web"
 	"github.com/Oussamabh242/vision/internal/databases/manager"
+	"github.com/Oussamabh242/vision/internal/databases/ports"
 	"github.com/Oussamabh242/vision/internal/databases/types"
+	"github.com/Oussamabh242/vision/views"
 	viewtables "github.com/Oussamabh242/vision/views/tables"
-	"github.com/jmoiron/sqlx"
-	"github.com/tmc/langchaingo/agents"
 )
 
-var emptyGrid = viewtables.GridModel{}
-
 type TablesHandler struct {
-	Logger  *slog.Logger
-	DB      *sqlx.DB
-	Mux     *http.ServeMux
-	Manager *manager.Manager
-	Agent   *agents.Executor
+	web.Deps
 }
 
-func NewTablesHandler(
-	logger *slog.Logger,
-	db *sqlx.DB,
-	mux *http.ServeMux,
-	mgr *manager.Manager,
-	agnt *agents.Executor,
-) *TablesHandler {
-	return &TablesHandler{
-		Logger:  logger,
-		DB:      db,
-		Mux:     mux,
-		Manager: mgr,
-		Agent:   agnt,
-	}
+func NewTablesHandler(deps web.Deps) *TablesHandler {
+	return &TablesHandler{Deps: deps}
 }
 
 func (th *TablesHandler) Register() {
-	// This is the first “connection details” page we ship.
-	// Home already links to `/connections/{slug}`.
-	th.Mux.Handle("GET /connections/{slug}", th.HandleTablesPage())
-	th.Mux.Handle("GET /connections/{slug}/tables", th.HandleTablesPage())
-	th.Mux.Handle("GET /connections/{slug}/tables/{table}", th.HandleTablesPage())
-	th.Mux.Handle("GET /connections/{slug}/tables/{table}/schema", th.HandleTableSchemaPage())
-	th.Mux.Handle("GET /connections/{slug}/sql", th.HandleSQLPage())
-	th.Mux.Handle("POST /connections/{slug}/query", th.HandleQueryResults())
-	th.Mux.Handle("POST /connections/{slug}/query/generate", th.HandleGenerateSqlFromUserInput())
-	th.Mux.Handle("POST /connections/{slug}/tables/{table}/create", th.HandleCreateRow())
-	th.Mux.Handle("POST /connections/{slug}/tables/{table}/update", th.HandleUpdateRow())
-	th.Mux.Handle("POST /connections/{slug}/tables/{table}/delete", th.HandleDeleteRow())
-	th.Mux.Handle("POST /connections/{slug}/{table}/update-grid", th.HandleUpdateGridByFilters())
+	m := th.Mux
+	m.Handle("GET /connections/{slug}", th.HandleOverview())
+	m.Handle("GET /connections/{slug}/activity", th.HandleActivity())
+	m.Handle("POST /connections/{slug}/activity/{pid}/cancel", th.HandleCancelBackend())
+	m.Handle("GET /connections/{slug}/refresh", th.HandleRefresh())
+
+	m.Handle("GET /connections/{slug}/tables/{table}", th.HandleData())
+	m.Handle("GET /connections/{slug}/tables/{table}/schema", th.HandleSchema())
+	m.Handle("GET /connections/{slug}/tables/{table}/export", th.HandleExport())
+	m.Handle("POST /connections/{slug}/tables/{table}/rows", th.HandleCreateRow())
+	m.Handle("POST /connections/{slug}/tables/{table}/rows/update", th.HandleUpdateRow())
+	m.Handle("POST /connections/{slug}/tables/{table}/rows/delete", th.HandleDeleteRow())
+
+	m.Handle("GET /connections/{slug}/erd", th.HandleERD())
+	m.Handle("GET /connections/{slug}/schema.json", th.HandleSchemaJSON())
+
+	m.Handle("GET /connections/{slug}/sql", th.HandleSQLPage())
+	m.Handle("POST /connections/{slug}/query", th.HandleQuery())
+	m.Handle("POST /connections/{slug}/query/explain", th.HandleExplain())
+	m.Handle("POST /connections/{slug}/query/export", th.HandleQueryExport())
+	m.Handle("GET /connections/{slug}/history", th.HandleHistory())
+	m.Handle("POST /connections/{slug}/saved", th.HandleSaveQuery())
+	m.Handle("POST /connections/{slug}/saved/{id}/delete", th.HandleDeleteSaved())
+
+	m.Handle("POST /connections/{slug}/ai/generate", th.HandleAIGenerate())
+	m.Handle("POST /connections/{slug}/ai/explain", th.HandleAIExplain())
+	m.Handle("POST /connections/{slug}/ai/fix", th.HandleAIFix())
+	m.Handle("POST /connections/{slug}/ai/insights", th.HandleAIInsights())
 }
 
-func (th *TablesHandler) HandleTablesPage() http.HandlerFunc {
+// workspace loads everything the app shell needs for a connection page. On
+// failure it renders an error page and returns ok=false.
+func (th *TablesHandler) workspace(w http.ResponseWriter, r *http.Request, section, active string) (views.Shell, ports.DatabasePort, bool) {
+	slug := r.PathValue("slug")
+	conns, _ := th.Store.ListConnections(r.Context())
+	shell := views.Shell{Conns: conns, Section: section, ActiveTable: active, AIEnabled: th.AI.Enabled()}
+
+	port, conn, err := th.Manager.Get(r.Context(), slug)
+	shell.Conn = conn
+	shell.Title = conn.ConnectionName + " · Vision"
+	if errors.Is(err, manager.ErrNotFound) {
+		shell.Title = "Not found · Vision"
+		w.WriteHeader(http.StatusNotFound)
+		th.Render(w, r, views.ErrorPage(shell, "Connection not found", "There is no saved connection called \""+slug+"\"."))
+		return shell, nil, false
+	}
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		th.Render(w, r, views.ErrorPage(shell, "Could not connect", err.Error()))
+		return shell, nil, false
+	}
+	shell.Dialect = port.Dialect()
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	tables, err := port.ListTables(ctx)
+	if err != nil {
+		th.Logger.Error("failed to list tables", "slug", slug, "err", err)
+		w.WriteHeader(http.StatusBadGateway)
+		th.Render(w, r, views.ErrorPage(shell, "Could not list tables", err.Error()))
+		return shell, nil, false
+	}
+	shell.Tables = tables
+	return shell, port, true
+}
+
+func (th *TablesHandler) HandleOverview() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		slug := r.PathValue("slug")
-
-		tables, err := th.Manager.ListTables(slug)
+		shell, port, ok := th.workspace(w, r, "overview", "")
+		if !ok {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		stats, err := port.Stats(ctx)
+		statsErr := ""
 		if err != nil {
-			th.Logger.Error("failed to list tables", "slug", slug, "err", err)
-			http.Error(w, "failed to list tables", http.StatusInternalServerError)
-			return
+			th.Logger.Warn("stats", "slug", shell.Conn.Slug, "err", err)
+			statsErr = err.Error()
 		}
-
-		activeTable := r.PathValue("table")
-		if activeTable == "" {
-			activeTable = strings.TrimSpace(r.URL.Query().Get("table"))
-		}
-
-		if activeTable == "" && len(tables) > 0 {
-			activeTable = tables[0].Name
-		}
-
-		sort := strings.TrimSpace(r.URL.Query().Get("sort"))
-		dir := strings.TrimSpace(r.URL.Query().Get("dir"))
-		if dir == "" {
-			dir = "asc"
-		}
-
-		page := max(intFromQuery(r, "page", 1), 1)
-		size := intFromQuery(r, "size", 25)
-		if size < 5 {
-			size = 5
-		}
-		if size > 200 {
-			size = 200
-		}
-		qp := types.QueryParams{
-			Sort: sort,
-			Dir:  dir,
-			Page: page,
-			Size: size,
-		}
-		rows, cols, err := th.Manager.GetRowsForTable(slug, activeTable, qp)
-		if err != nil {
-			th.Logger.Error("failed to get rows for table", "slug", slug, "table", activeTable, "err", err)
-			http.Error(w, "failed to get rows for table", http.StatusInternalServerError)
-			return
-		}
-
-		totalRows := 0
-		for _, t := range tables {
-			if t.Name == activeTable {
-				totalRows = t.Rows
-				break
-			}
-		}
-
-		primaryKeys, err := th.Manager.GetPrimaryKeyColumns(slug, activeTable)
-		if err != nil {
-			th.Logger.Error("failed to get primary keys", "slug", slug, "table", activeTable, "err", err)
-			primaryKeys = []string{}
-		}
-
-		grid := gridModel(activeTable, sort, dir, page, size, cols, rows, totalRows, primaryKeys)
-
-		// If this is an HTMX request, we only return the “grid region” plus an
-		// OOB sidebar update so the active table highlight stays in sync.
-		if strings.EqualFold(r.Header.Get("HX-Request"), "true") {
-			component := viewtables.GridResponse(slug, "Connection: "+slug, tables, activeTable, grid)
-			if err := component.Render(r.Context(), w); err != nil {
-				th.Logger.Error("render error", "err", err)
-				http.Error(w, "internal server error", http.StatusInternalServerError)
-				return
-			}
-			return
-		}
-
-		component := viewtables.Page(slug, "Connection: "+slug, tables, activeTable, grid)
-		if err := component.Render(r.Context(), w); err != nil {
-			th.Logger.Error("render error", "err", err)
-			http.Error(w, "internal server error", http.StatusInternalServerError)
-			return
-		}
+		th.Render(w, r, viewtables.OverviewPage(shell, stats, statsErr))
 	}
 }
 
-func (th *TablesHandler) HandleTableSchemaPage() http.HandlerFunc {
+func (th *TablesHandler) HandleActivity() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		slug := strings.TrimSpace(r.PathValue("slug"))
-		activeTable := strings.TrimSpace(r.PathValue("table"))
-
-		tables, err := th.Manager.ListTables(slug)
+		port, _, err := th.Manager.Get(r.Context(), r.PathValue("slug"))
 		if err != nil {
-			th.Logger.Error("failed to list tables", "slug", slug, "err", err)
-			http.Error(w, "failed to list tables", http.StatusInternalServerError)
+			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
-
-		schema, err := th.Manager.GetTableSchema(slug, activeTable)
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		stats, err := port.Stats(ctx)
 		if err != nil {
-			th.Logger.Error("failed to get table schema", "slug", slug, "table", activeTable, "err", err)
-			http.Error(w, "failed to get table schema", http.StatusInternalServerError)
+			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
-
-		component := viewtables.SchemaPage(slug, "Connection: "+slug, tables, activeTable, schema)
-		if err := component.Render(r.Context(), w); err != nil {
-			th.Logger.Error("render error", "err", err)
-			http.Error(w, "internal server error", http.StatusInternalServerError)
-			return
-		}
+		th.Render(w, r, viewtables.ActivityTable(r.PathValue("slug"), stats.Activity))
 	}
 }
 
-func (th *TablesHandler) HandleSQLPage() http.HandlerFunc {
+func (th *TablesHandler) HandleCancelBackend() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		slug := r.PathValue("slug")
-
-		tables, err := th.Manager.ListTables(slug)
+		port, conn, err := th.Manager.Get(r.Context(), r.PathValue("slug"))
 		if err != nil {
-			th.Logger.Error("failed to list tables", "slug", slug, "err", err)
-			http.Error(w, "failed to list tables", http.StatusInternalServerError)
+			web.FailText(w, http.StatusBadGateway, err.Error())
 			return
 		}
-
-		activeTable := strings.TrimSpace(r.URL.Query().Get("table"))
-		if activeTable == "" && len(tables) > 0 {
-			activeTable = tables[0].Name
-		}
-
-		component := viewtables.SQLPage(slug, "Connection: "+slug, tables, activeTable)
-		if err := component.Render(r.Context(), w); err != nil {
-			th.Logger.Error("render error", "err", err)
-			http.Error(w, "internal server error", http.StatusInternalServerError)
+		if conn.ReadOnly {
+			web.FailText(w, http.StatusForbidden, "This connection is read-only.")
 			return
 		}
+		pid := int64(intOr(r.PathValue("pid"), 0))
+		if err := port.CancelBackend(r.Context(), pid); err != nil {
+			web.FailText(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		web.Toast(w, "success", "Cancel signal sent.")
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
-func (th *TablesHandler) HandleQueryResults() http.HandlerFunc {
+// HandleRefresh drops cached schema and pools, then goes back.
+func (th *TablesHandler) HandleRefresh() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		err := r.ParseForm()
-		if err != nil {
-			renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, err.Error(), "")
-			return
-		}
-
-		rawInput := strings.TrimSpace(r.Form.Get("query"))
 		slug := r.PathValue("slug")
-		if rawInput == "" {
-			renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, "query is required", "")
-			return
+		th.Manager.InvalidateSchema(slug)
+		back := r.URL.Query().Get("back")
+		if !strings.HasPrefix(back, "/connections/") {
+			back = "/connections/" + slug
 		}
+		http.Redirect(w, r, back, http.StatusSeeOther)
+	}
+}
 
-		sqlQuery := rawInput
-		message := ""
-		if !isLikelySQL(rawInput) {
-			generated, err := ai.BuildSQLFromNaturalLanguage(r.Context(), th.Agent, slug, rawInput)
+func (th *TablesHandler) HandleData() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		table := r.PathValue("table")
+		if web.IsHTMX(r) && r.Header.Get("HX-Target") == "grid" {
+			port, conn, err := th.Manager.Get(r.Context(), r.PathValue("slug"))
 			if err != nil {
-				th.Logger.Error("failed to generate sql from natural language", "slug", slug, "input", rawInput, "err", err)
-				renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, err.Error(), "")
+				http.Error(w, err.Error(), http.StatusBadGateway)
 				return
 			}
-			sqlQuery = generated
-			message = "Generated SQL: " + generated
-		}
-
-		rows, cols, err := th.Manager.GetRowsColsFromQuery(slug, sqlQuery)
-		if err != nil {
-			th.Logger.Error("failed to get rows and cols from query", "slug", slug, "query", sqlQuery, "err", err)
-			renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, err.Error(), message)
+			g := th.grid(r, port, conn.ReadOnly, conn.Slug, table, nil)
+			th.Render(w, r, viewtables.GridRegion(g))
 			return
 		}
 
-		grid := dummyGrid("Query Results", "", "", 1, 25, cols, rows, len(rows))
-		renderSqlResultComponent(r.Context(), th.Logger, w, grid, "", message)
+		shell, port, ok := th.workspace(w, r, "data", table)
+		if !ok {
+			return
+		}
+		g := th.grid(r, port, shell.Conn.ReadOnly, shell.Conn.Slug, table, shell.Tables)
+		shell.Title = table + " · " + shell.Conn.ConnectionName
+		th.Render(w, r, viewtables.DataPage(shell, g))
 	}
 }
 
-func (th *TablesHandler) HandleGenerateSqlFromUserInput() http.HandlerFunc {
+// grid builds the data grid for a table from the URL state.
+func (th *TablesHandler) grid(r *http.Request, port ports.DatabasePort, readOnly bool, slug, table string, list []types.TableItem) viewtables.GridModel {
+	q := r.URL.Query()
+	g := viewtables.GridModel{
+		Slug:     slug,
+		Table:    table,
+		Kind:     "table",
+		Sort:     q.Get("sort"),
+		Dir:      strings.ToLower(q.Get("dir")),
+		Page:     max(intOr(q.Get("page"), 1), 1),
+		Size:     min(max(intOr(q.Get("size"), 50), 5), 1000),
+		ReadOnly: readOnly,
+	}
+	if g.Dir != "desc" {
+		g.Dir = "asc"
+	}
+	filters, err := types.ParseFilters(q["f"])
+	if err != nil {
+		g.Error = err.Error()
+		return g
+	}
+	g.Filters = filters
+
+	ctx, cancel := th.QueryContext(r)
+	defer cancel()
+
+	schema, err := port.GetTableSchema(ctx, table)
+	if err != nil {
+		g.Error = err.Error()
+		return g
+	}
+	g.Kind = schema.Kind
+	for _, c := range schema.Columns {
+		g.Columns = append(g.Columns, viewtables.GridColumn{
+			Name: c.Name, Type: c.DataType, PK: c.IsPrimaryKey, Nullable: c.IsNullable,
+			Default: c.DefaultValue, FKTable: c.ForeignTable, FKColumn: c.ForeignColumn,
+		})
+	}
+
+	start := time.Now()
+	rs, err := port.Browse(ctx, table, types.TableFilter{
+		Skip: (g.Page - 1) * g.Size, Take: g.Size, Sort: g.Sort, Dir: g.Dir, Filters: filters,
+	})
+	g.Duration = time.Since(start)
+	if err != nil {
+		g.Error = err.Error()
+		return g
+	}
+	g.Rows = rs.Rows
+
+	g.Total, g.TotalKnown, g.TotalEstimated = th.countRows(ctx, port, table, filters, list)
+	return g
+}
+
+// countRows prefers an exact count but falls back to the planner estimate
+// for big tables or when counting is slow.
+func (th *TablesHandler) countRows(ctx context.Context, port ports.DatabasePort, table string, filters []types.Filters, list []types.TableItem) (int64, bool, bool) {
+	var est *types.TableItem
+	if list == nil {
+		list, _ = port.ListTables(ctx)
+	}
+	for i := range list {
+		if list[i].Name == table {
+			est = &list[i]
+		}
+	}
+	if len(filters) == 0 && est != nil && est.Rows >= 0 {
+		if !est.Estimated {
+			return est.Rows, true, false
+		}
+		if est.Rows > 250_000 {
+			return est.Rows, true, true
+		}
+	}
+	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	n, err := port.CountRows(cctx, table, filters)
+	if err == nil {
+		return n, true, false
+	}
+	if len(filters) == 0 && est != nil && est.Rows >= 0 {
+		return est.Rows, true, true
+	}
+	return 0, false, false
+}
+
+func (th *TablesHandler) HandleSchema() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-
-		err := r.ParseForm()
+		table := r.PathValue("table")
+		shell, port, ok := th.workspace(w, r, "schema", table)
+		if !ok {
+			return
+		}
+		ctx, cancel := th.QueryContext(r)
+		defer cancel()
+		schema, err := port.GetTableSchema(ctx, table)
 		if err != nil {
-			renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, err.Error(), "")
+			w.WriteHeader(http.StatusNotFound)
+			th.Render(w, r, views.ErrorPage(shell, "Could not read the table structure", err.Error()))
 			return
 		}
-
-		prompt := strings.TrimSpace(r.Form.Get("prompt"))
-		slug := r.PathValue("slug")
-		if prompt == "" {
-			renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, "prompt is required", "")
-			return
-		}
-
-		generated, err := ai.BuildSQLFromNaturalLanguage(r.Context(), th.Agent, slug, prompt)
-		if err != nil {
-			th.Logger.Error("failed to generate sql from natural language", "slug", slug, "input", prompt, "err", err)
-			renderSqlResultComponent(r.Context(), th.Logger, w, emptyGrid, err.Error(), "")
-			return
-		}
-
-		w.Write([]byte(generated))
-
+		shell.Title = table + " structure · " + shell.Conn.ConnectionName
+		th.Render(w, r, viewtables.SchemaPage(shell, shell.Conn.Slug, schema))
 	}
 }
 
-func (th *TablesHandler) HandleCreateRow() http.HandlerFunc {
+func (th *TablesHandler) HandleERD() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseForm(); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		shell, _, ok := th.workspace(w, r, "erd", "")
+		if !ok {
 			return
 		}
-
-		slug := r.PathValue("slug")
-		table := strings.TrimSpace(r.PathValue("table"))
-		columns := r.Form["columns[]"]
-		values := r.Form["values[]"]
-
-		if err := th.Manager.CreateRow(slug, table, columns, values); err != nil {
-			th.Logger.Error("failed to create row", "slug", slug, "table", table, "columns", columns, "values", values, "err", err)
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-
-		w.Header().Set("HX-Refresh", "true")
-		_, _ = w.Write([]byte("Row created. Refreshing…"))
+		shell.Title = "ER diagram · " + shell.Conn.ConnectionName
+		th.Render(w, r, viewtables.ERDPage(shell, r.URL.Query().Get("focus")))
 	}
 }
 
-func (th *TablesHandler) HandleUpdateRow() http.HandlerFunc {
+func (th *TablesHandler) HandleSchemaJSON() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseForm(); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-
-		slug := r.PathValue("slug")
-		table := strings.TrimSpace(r.PathValue("table"))
-		columns := r.Form["columns[]"]
-		values := r.Form["values[]"]
-		identity := types.RowIdentity{
-			Columns: r.Form["pk_columns[]"],
-			Values:  r.Form["pk_values[]"],
-		}
-		if len(identity.Columns) == 0 {
-			http.Error(w, "update is disabled because this table has no primary key", http.StatusBadRequest)
-			return
-		}
-
-		if err := th.Manager.UpdateRow(slug, table, columns, values, identity); err != nil {
-			th.Logger.Error("failed to update row", "slug", slug, "table", table, "columns", columns, "values", values, "identity", identity, "err", err)
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-
-		w.Header().Set("HX-Refresh", "true")
-		_, _ = w.Write([]byte("Row updated. Refreshing…"))
-	}
-}
-
-func (th *TablesHandler) HandleDeleteRow() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseForm(); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-
-		slug := r.PathValue("slug")
-		table := strings.TrimSpace(r.PathValue("table"))
-		identity := types.RowIdentity{
-			Columns: r.Form["pk_columns[]"],
-			Values:  r.Form["pk_values[]"],
-		}
-		if len(identity.Columns) == 0 {
-			http.Error(w, "delete is disabled because this table has no primary key", http.StatusBadRequest)
-			return
-		}
-
-		if err := th.Manager.DeleteRow(slug, table, identity); err != nil {
-			th.Logger.Error("failed to delete row", "slug", slug, "table", table, "identity", identity, "err", err)
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-
-		w.Header().Set("HX-Refresh", "true")
-		_, _ = w.Write([]byte("Row deleted. Refreshing…"))
-	}
-}
-
-func (th *TablesHandler) HandleUpdateGridByFilters() http.HandlerFunc {
-
-	return func(w http.ResponseWriter, r *http.Request) {
-		err := r.ParseForm()
+		ctx, cancel := th.QueryContext(r)
+		defer cancel()
+		g, err := th.Manager.SchemaGraph(ctx, r.PathValue("slug"), r.URL.Query().Get("refresh") != "")
 		if err != nil {
-			component := viewtables.GridErrorRegion(err.Error(), "")
-			if err := component.Render(r.Context(), w); err != nil {
-				th.Logger.Error("render error", "err", err)
-				http.Error(w, "internal server error", http.StatusInternalServerError)
-			}
+			web.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 			return
 		}
-
-		table := strings.TrimSpace(r.PathValue("table"))
-		slug := strings.TrimSpace(r.PathValue("slug"))
-
-		// skip := r.Form.Get("skip")
-		// take := r.Form.Get("take")
-		filters := r.Form["filters[]"]
-
-		f, err := types.ParseFilters(filters)
-		if err != nil {
-			th.Logger.Error("failed to parse filter", "slug", slug, "table", table, "filters", filters, "err", err)
-			component := viewtables.GridErrorRegion(err.Error(), "")
-			if err := component.Render(r.Context(), w); err != nil {
-				th.Logger.Error("render error", "err", err)
-				http.Error(w, "internal server error", http.StatusInternalServerError)
-			}
-			return
-		}
-
-		sort := r.Form.Get("sort")
-		dir := r.Form.Get("dir")
-
-		skip := intFromForm(r, "skip", 0)
-		take := intFromForm(r, "take", 25)
-		if take <= 0 {
-			take = 25
-		}
-		page := (skip / take) + 1
-
-		rows, c, count, err := th.Manager.GetRowsForTableByFilters(slug, table, types.TableFilter{
-			Skip:    skip,
-			Take:    take,
-			Sort:    sort,
-			Dir:     dir,
-			Filters: f,
-		},
-		)
-		if err != nil {
-			th.Logger.Error("failed to get rows for table by filters", "slug", slug, "table", table, "filters", filters, "err", err)
-			component := viewtables.GridErrorRegion(err.Error(), "")
-			if err := component.Render(r.Context(), w); err != nil {
-				th.Logger.Error("render error", "err", err)
-				http.Error(w, "internal server error", http.StatusInternalServerError)
-			}
-			return
-		}
-
-		primaryKeys, err := th.Manager.GetPrimaryKeyColumns(slug, table)
-		if err != nil {
-			th.Logger.Error("failed to get primary keys", "slug", slug, "table", table, "err", err)
-			primaryKeys = []string{}
-		}
-
-		grid := gridModel(table, sort, dir, page, take, c, rows, count, primaryKeys)
-		gridTable := viewtables.GridTableRegion(slug, grid)
-
-		if err := gridTable.Render(r.Context(), w); err != nil {
-			th.Logger.Error("render error", "err", err)
-			http.Error(w, "internal server error", http.StatusInternalServerError)
-			return
-		}
-
+		web.WriteJSON(w, http.StatusOK, g)
 	}
 }

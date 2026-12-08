@@ -1,0 +1,168 @@
+package tables
+
+import (
+	"fmt"
+
+	"github.com/Oussamabh242/vision/internal/databases/types"
+	"github.com/Oussamabh242/vision/views"
+)
+
+templ OverviewPage(s views.Shell, st types.Stats, statsErr string) {
+	@views.AppShell(s) {
+		<div class="h-full overflow-y-auto">
+			<div class="max-w-6xl px-6 py-6">
+				@views.PageHeader(s.Conn.ConnectionName, st.Engine+" "+st.Version+" · "+s.Conn.Target()) {
+					<a href={ templ.URL("/connections/" + s.Conn.Slug + "/sql") } class="btn btn-sm btn-primary">
+						@views.Icon("terminal", "w-3.5 h-3.5")
+						New query
+					</a>
+					<a href={ templ.URL("/connections/" + s.Conn.Slug + "/erd") } class="btn btn-sm">
+						@views.Icon("graph", "w-3.5 h-3.5")
+						ER diagram
+					</a>
+				}
+				if statsErr != "" {
+					<div class="alert alert-warning alert-soft text-sm mb-5">
+						@views.Icon("alert", "w-4 h-4")
+						<span>Some statistics could not be read: <span class="font-mono">{ statsErr }</span></span>
+					</div>
+				}
+				<div class="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
+					@Stat("Size", views.Bytes(st.SizeBytes), "database")
+					@Stat("Tables", fmt.Sprint(st.TableCount), "table")
+					@Stat("Views", fmt.Sprint(st.ViewCount), "view")
+					@Stat("Indexes", fmt.Sprint(st.IndexCount), "list-tree")
+					if st.CacheHit >= 0 {
+						@Stat("Cache hit", fmt.Sprintf("%.1f%%", st.CacheHit*100), "zap")
+					} else {
+						@Stat("Engine", st.Engine, "zap")
+					}
+				</div>
+				<div class="grid gap-6 lg:grid-cols-5">
+					<section class="lg:col-span-3">
+						<h2 class="section-title">Largest tables</h2>
+						<div class="panel p-2">
+							if len(st.Largest) == 0 {
+								<p class="p-3 text-sm text-base-content/50">No tables yet.</p>
+							}
+							for _, t := range st.Largest {
+								<a href={ templ.URL(fmt.Sprintf("/connections/%s/tables/%s", s.Conn.Slug, t.Name)) } class="size-row">
+									<span class="font-mono text-sm truncate w-44 shrink-0">{ t.Name }</span>
+									<span class="flex-1 h-2 rounded-full bg-base-300 overflow-hidden">
+										<span class="block h-full rounded-full bg-gradient-to-r from-primary to-secondary" style={ templ.SafeCSS(fmt.Sprintf("width:%.1f%%", sizeShare(st.Largest, t))) }></span>
+									</span>
+									<span class="text-xs tabular-nums text-base-content/60 w-20 text-right">{ views.Count(t.Rows, true) } rows</span>
+									if t.TotalBytes >= 0 {
+										<span class="text-xs tabular-nums w-20 text-right">{ views.Bytes(t.TotalBytes) }</span>
+									}
+								</a>
+							}
+						</div>
+					</section>
+					<section class="lg:col-span-2">
+						<h2 class="section-title">Quick start</h2>
+						<div class="panel divide-y divide-base-300 text-sm">
+							@Tip("command", "Press ⌘K", "to jump to any table, view or page.")
+							@Tip("filter", "Filter and sort", "in the grid. The URL keeps the state, so you can share it.")
+							@Tip("link", "Click a foreign key", "to open the referenced row.")
+							if s.AIEnabled {
+								@Tip("sparkles", "Ask in plain English", "in the SQL editor. The AI drafts, you review and run.")
+							}
+							@Tip("zap", "Explain a query", "to see its plan and the most expensive step.")
+						</div>
+					</section>
+				</div>
+				if s.Dialect == "postgres" {
+					<section class="mt-6">
+						<div class="flex items-center gap-2">
+							<h2 class="section-title">Live activity</h2>
+							<span class="text-xs text-base-content/50 mb-2">refreshes every 5s</span>
+						</div>
+						<div hx-get={ "/connections/" + s.Conn.Slug + "/activity" } hx-trigger="load, every 5s" hx-swap="innerHTML">
+							@ActivityTable(s.Conn.Slug, st.Activity)
+						</div>
+					</section>
+				}
+			</div>
+		</div>
+	}
+}
+
+func sizeShare(all []types.TableSize, t types.TableSize) float64 {
+	var top float64
+	for _, x := range all {
+		v := float64(x.TotalBytes)
+		if x.TotalBytes < 0 {
+			v = float64(x.Rows)
+		}
+		top = max(top, v)
+	}
+	v := float64(t.TotalBytes)
+	if t.TotalBytes < 0 {
+		v = float64(t.Rows)
+	}
+	if top <= 0 {
+		return 0
+	}
+	return max(v/top*100, 1.5)
+}
+
+templ Stat(label string, value string, icon string) {
+	<div class="stat-card">
+		<div class="flex items-center gap-1.5 text-xs text-base-content/60">
+			@views.Icon(icon, "w-3.5 h-3.5")
+			{ label }
+		</div>
+		<p class="text-xl font-semibold tabular-nums mt-1 truncate">{ value }</p>
+	</div>
+}
+
+templ Tip(icon string, strong string, rest string) {
+	<div class="flex items-start gap-3 px-4 py-3">
+		<span class="mt-0.5 text-primary">
+			@views.Icon(icon, "w-4 h-4")
+		</span>
+		<p><span class="font-medium">{ strong }</span> <span class="text-base-content/70">{ rest }</span></p>
+	</div>
+}
+
+templ ActivityTable(slug string, rows []types.Activity) {
+	<div class="panel overflow-x-auto">
+		<table class="table table-sm">
+			<thead>
+				<tr><th>PID</th><th>User</th><th>App</th><th>State</th><th>Running</th><th>Query</th><th></th></tr>
+			</thead>
+			<tbody>
+				if len(rows) == 0 {
+					<tr><td colspan="7" class="text-center text-sm text-base-content/50 py-6">No other sessions on this database.</td></tr>
+				}
+				for _, a := range rows {
+					<tr>
+						<td class="font-mono text-xs">{ fmt.Sprint(a.PID) }</td>
+						<td class="text-xs">{ a.User }</td>
+						<td class="text-xs max-w-32 truncate">{ a.App }</td>
+						<td>
+							<span class={ "badge badge-xs", templ.KV("badge-success", a.State == "active"), templ.KV("badge-ghost", a.State != "active") }>{ a.State }</span>
+							if a.Waiting != "" {
+								<span class="badge badge-xs badge-warning ml-1" title="wait event">{ a.Waiting }</span>
+							}
+						</td>
+						<td class="font-mono text-xs tabular-nums">{ a.Duration }</td>
+						<td class="font-mono text-xs max-w-md truncate" title={ a.Query }>{ a.Query }</td>
+						<td>
+							if a.State == "active" {
+								<button
+									type="button"
+									class="btn btn-xs btn-ghost text-error"
+									hx-post={ fmt.Sprintf("/connections/%s/activity/%d/cancel", slug, a.PID) }
+									hx-confirm={ fmt.Sprintf("Cancel the running query of backend %d?", a.PID) }
+									hx-swap="none"
+								>Cancel</button>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}

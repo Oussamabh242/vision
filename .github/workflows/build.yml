@@ -15,9 +15,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          # Go 1.22+ required for net/http pattern routes.
-          # go.mod currently declares a future version, so we pin here for CI.
-          go-version: "1.22.x"
+          go-version-file: go.mod
           cache: true
 
       - name: Add GOPATH/bin to PATH
@@ -45,6 +43,12 @@ jobs:
 
       - name: Generate templ
         run: make build-templ
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race ./...
 
       - name: Build Go binary
         run: |

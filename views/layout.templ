@@ -2,20 +2,28 @@ package views
 
 templ Layout(title string) {
 	<!DOCTYPE html>
-	<html lang="en">
+	<html lang="en" data-theme="vision">
 		<head>
 			<meta charset="UTF-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+			<meta name="htmx-config" content='{"defaultSwapStyle":"outerHTML","globalViewTransitions":false,"historyCacheSize":0,"refreshOnHistoryMiss":true}'/>
 			<title>{ title }</title>
+			<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"/>
+			<link rel="preconnect" href="https://fonts.googleapis.com"/>
+			<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+			<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"/>
 			<link rel="stylesheet" href="/assets/styles.css"/>
-			<script src="https://unpkg.com/htmx.org@1.9.12"></script>
-			<script src="https://unpkg.com/htmx.org/dist/ext/loading-states.js"></script>
-			<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+			<script>
+				// Apply the saved theme before first paint.
+				try { var t = localStorage.getItem('vision-theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+			</script>
+			<script src="https://unpkg.com/htmx.org@1.9.12/dist/htmx.min.js"></script>
+			<script defer src="/assets/js/app.js"></script>
 		</head>
-		<body class="bg-gray-50 text-white flex flex-col min-h-screen overflow-hidden">
-			<main class="flex-1 w-full mx-auto min-h-0 overflow-hidden">
-				{ children... }
-			</main>
+		<body class="bg-base-100 text-base-content antialiased h-screen overflow-hidden">
+			{ children... }
+			<div id="toasts" class="toast toast-end toast-bottom z-[100]" aria-live="polite"></div>
+			<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
 		</body>
 	</html>
 }

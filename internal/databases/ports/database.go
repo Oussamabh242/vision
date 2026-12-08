@@ -12,22 +12,32 @@ type ConnectionParams struct {
 	User     string
 	Password string
 	Database string
+	// SSLMode is passed to Postgres (disable, require, verify-full, ...).
+	SSLMode string
 }
 
+// DatabasePort is what every engine adapter implements. Every method takes the
+// request context so cancelling a request cancels the query on the server.
 type DatabasePort interface {
-	TestConnection(ctx context.Context, params ConnectionParams) error
-	Connect(ctx context.Context, params ConnectionParams) (DatabasePort, error)
+	Dialect() string
+	Close() error
+	Ping(ctx context.Context) error
+
 	ListTables(ctx context.Context) ([]types.TableItem, error)
-	GetTableColumnsByTableName(ctx context.Context, tableName string) ([]string, error)
-	GetTableSchema(table string) (types.TableSchema, error)
-	GetRowsForTable(table string, queryParmas types.QueryParams) ([][]string, []string, error)
-	GetRowsColsFromQuery(query string) ([][]string, []string, error)
-	GetTableJsonSchema(tableName string) (string, error)
-	SearchTables(query string) ([]string, error)
-	GetSampleData(table string) (string, error)
-	GetPrimaryKeyColumns(table string) ([]string, error)
-	CreateRow(table string, cols []string, data []string) error
-	UpdateRow(table string, cols []string, data []string, identity types.RowIdentity) error
-	DeleteRow(table string, identity types.RowIdentity) error
-	GetRowsForTableByFilters(table string, filters types.TableFilter) ([][]string, []string, int, error)
+	CountRows(ctx context.Context, table string, filters []types.Filters) (int64, error)
+	GetTableSchema(ctx context.Context, table string) (types.TableSchema, error)
+	GetSchemaGraph(ctx context.Context) (types.SchemaGraph, error)
+	GetPrimaryKeyColumns(ctx context.Context, table string) ([]string, error)
+	Stats(ctx context.Context) (types.Stats, error)
+	ProfileColumn(ctx context.Context, table, column string, filters []types.Filters) (types.ColumnProfile, error)
+	Health(ctx context.Context) (types.Health, error)
+
+	Browse(ctx context.Context, table string, filter types.TableFilter) (types.ResultSet, error)
+	Execute(ctx context.Context, query string, opts types.ExecOptions) (types.ResultSet, error)
+	Explain(ctx context.Context, query string, analyze bool) (string, error)
+	CancelBackend(ctx context.Context, pid int64) error
+
+	CreateRow(ctx context.Context, table string, fields []types.FieldValue) error
+	UpdateRow(ctx context.Context, table string, fields []types.FieldValue, identity types.RowIdentity) error
+	DeleteRow(ctx context.Context, table string, identity types.RowIdentity) error
 }

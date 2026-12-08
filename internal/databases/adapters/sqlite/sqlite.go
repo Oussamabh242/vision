@@ -2,9 +2,14 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
+	"time"
 
+	"github.com/Oussamabh242/vision/internal/databases/adapters/common"
 	"github.com/Oussamabh242/vision/internal/databases/ports"
 	"github.com/Oussamabh242/vision/internal/databases/types"
 	"github.com/jmoiron/sqlx"
@@ -16,247 +21,278 @@ type SqliteAdapter struct {
 	DB *sqlx.DB
 }
 
-func (s *SqliteAdapter) TestConnection(ctx context.Context, params ports.ConnectionParams) error {
-	path := strings.TrimSpace(params.Database)
-	if path == "" {
-		return fmt.Errorf("sqlite database file path is required")
-	}
-
-	db, err := sqlx.ConnectContext(ctx, "sqlite3", path)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	_, err = db.ExecContext(ctx, `PRAGMA foreign_keys=ON;`)
-	return err
-}
-
-func (s *SqliteAdapter) Connect(ctx context.Context, params ports.ConnectionParams) (ports.DatabasePort, error) {
+func open(ctx context.Context, params ports.ConnectionParams) (*sqlx.DB, error) {
 	path := strings.TrimSpace(params.Database)
 	if path == "" {
 		return nil, fmt.Errorf("sqlite database file path is required")
 	}
-
-	db, err := sqlx.ConnectContext(ctx, "sqlite3", path)
+	// The driver silently creates missing files; a typo should be an error.
+	if path != ":memory:" && !strings.HasPrefix(path, "file:") {
+		if _, err := os.Stat(path); err != nil {
+			return nil, fmt.Errorf("sqlite file %q: %w", path, err)
+		}
+	}
+	db, err := sqlx.Open("sqlite3", path)
 	if err != nil {
 		return nil, err
 	}
-
-	if _, err := db.ExecContext(ctx, `PRAGMA foreign_keys=ON;`); err != nil {
-		_ = db.Close()
-		return nil, err
+	for _, pragma := range []string{`PRAGMA foreign_keys=ON;`, `PRAGMA busy_timeout=5000;`} {
+		if _, err := db.ExecContext(ctx, pragma); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
 	}
-
-	s.DB = db
-	return s, nil
+	return db, nil
 }
 
-func (s *SqliteAdapter) ListTables(ctx context.Context) ([]types.TableItem, error) {
-	return listTables(ctx, s.DB)
-}
-
-func (s *SqliteAdapter) GetTableColumnsByTableName(ctx context.Context, tableName string) ([]string, error) {
-	return getTableColumns(ctx, s.DB, tableName)
-}
-
-func (s *SqliteAdapter) GetTableSchema(table string) (types.TableSchema, error) {
-	return getTableSchema(context.Background(), s.DB, table)
-}
-
-func (s *SqliteAdapter) GetRowsForTable(table string, queryParams types.QueryParams) ([][]string, []string, error) {
-	return getRowsForTable(context.Background(), s.DB, table, queryParams)
-}
-
-func (s *SqliteAdapter) GetRowsColsFromQuery(query string) ([][]string, []string, error) {
-	return getRowsColumnsFromQueryString(context.Background(), s.DB, query, nil)
-}
-
-func (s *SqliteAdapter) GetTableJsonSchema(tableName string) (string, error) {
-	return getTableJSONSchema(context.Background(), s.DB, tableName)
-}
-
-func (s *SqliteAdapter) SearchTables(query string) ([]string, error) {
-	return searchTables(context.Background(), s.DB, query)
-}
-
-func (s *SqliteAdapter) GetSampleData(table string) (string, error) {
-	return getSampleData(context.Background(), s.DB, table)
-}
-
-func (s *SqliteAdapter) GetPrimaryKeyColumns(table string) ([]string, error) {
-	return getPrimaryKeyColumns(context.Background(), s.DB, table)
-}
-
-func (s *SqliteAdapter) CreateRow(table string, cols []string, data []string) error {
-	if len(cols) != len(data) {
-		return fmt.Errorf("columns and values length mismatch")
-	}
-
-	colTypes, err := getColumnTypes(context.Background(), s.DB, table)
+func (s *SqliteAdapter) TestConnection(ctx context.Context, params ports.ConnectionParams) error {
+	db, err := open(ctx, params)
 	if err != nil {
 		return err
 	}
+	defer db.Close()
+	var n int
+	return db.GetContext(ctx, &n, `SELECT count(*) FROM sqlite_master`)
+}
 
-	values := make([]any, 0, len(data))
-	quotedCols := make([]string, 0, len(cols))
-	placeholders := make([]string, 0, len(cols))
-	for i, col := range cols {
-		dbType, ok := colTypes[col]
-		if !ok {
-			return fmt.Errorf("column %s not found in table %s", col, table)
-		}
+func (s *SqliteAdapter) Connect(ctx context.Context, params ports.ConnectionParams) (ports.DatabasePort, error) {
+	db, err := open(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	// One writer at a time keeps PRAGMAs per-connection consistent.
+	db.SetMaxOpenConns(4)
+	return &SqliteAdapter{DB: db}, nil
+}
 
-		value, err := convertFormValue(data[i], dbType)
-		if err != nil {
-			return fmt.Errorf("failed to convert value for column %s: %w", col, err)
-		}
+func (s *SqliteAdapter) Dialect() string { return "sqlite" }
 
-		values = append(values, value)
-		quotedCols = append(quotedCols, quoteIdentifier(col))
-		placeholders = append(placeholders, "?")
+func (s *SqliteAdapter) Close() error { return s.DB.Close() }
+
+func (s *SqliteAdapter) Ping(ctx context.Context) error { return s.DB.PingContext(ctx) }
+
+func quoteIdentifier(identifier string) string {
+	return `"` + strings.ReplaceAll(identifier, `"`, `""`) + `"`
+}
+
+func (s *SqliteAdapter) Execute(ctx context.Context, query string, opts types.ExecOptions) (types.ResultSet, error) {
+	return common.Run(ctx, s.DB, query, opts,
+		func(bool) *sql.TxOptions { return nil },
+		func(ctx context.Context, conn *sqlx.Conn) (func(), error) {
+			if _, err := conn.ExecContext(ctx, `PRAGMA query_only=ON`); err != nil {
+				return nil, err
+			}
+			return func() { _, _ = conn.ExecContext(context.Background(), `PRAGMA query_only=OFF`) }, nil
+		})
+}
+
+func (s *SqliteAdapter) Explain(ctx context.Context, query string, _ bool) (string, error) {
+	query = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(query), ";"))
+	var steps []struct {
+		ID     int    `db:"id" json:"id"`
+		Parent int    `db:"parent" json:"parent"`
+		NotUse int    `db:"notused" json:"-"`
+		Detail string `db:"detail" json:"detail"`
+	}
+	if err := s.DB.SelectContext(ctx, &steps, `EXPLAIN QUERY PLAN `+query); err != nil {
+		return "", err
+	}
+	out, err := json.Marshal(steps)
+	return string(out), err
+}
+
+func (s *SqliteAdapter) CancelBackend(context.Context, int64) error {
+	return fmt.Errorf("sqlite has no server sessions to cancel")
+}
+
+func (s *SqliteAdapter) Browse(ctx context.Context, table string, f types.TableFilter) (types.ResultSet, error) {
+	colTypes, err := getColumnTypes(ctx, s.DB, table)
+	if err != nil {
+		return types.ResultSet{}, err
+	}
+	where, args, err := buildWhereClauseFromFilters(f.Filters, colTypes)
+	if err != nil {
+		return types.ResultSet{}, err
 	}
 
-	query := fmt.Sprintf(`INSERT INTO %s (%s) VALUES (%s);`, quoteIdentifier(table), strings.Join(quotedCols, ", "), strings.Join(placeholders, ", "))
-	_, err = s.DB.Exec(query, values...)
+	query := `SELECT * FROM ` + quoteIdentifier(table) + where
+	if sort := strings.TrimSpace(f.Sort); sort != "" {
+		if _, ok := colTypes[sort]; !ok {
+			return types.ResultSet{}, fmt.Errorf("unknown sort column %q", sort)
+		}
+		query += ` ORDER BY ` + quoteIdentifier(sort) + ` ` + types.NormalizeDir(f.Dir)
+	}
+	take := f.Take
+	if take <= 0 {
+		take = 50
+	}
+	query += ` LIMIT ? OFFSET ?`
+	args = append(args, take, max(f.Skip, 0))
+	return common.QueryRows(ctx, s.DB, query, args, 0)
+}
+
+func (s *SqliteAdapter) CountRows(ctx context.Context, table string, filters []types.Filters) (int64, error) {
+	colTypes, err := getColumnTypes(ctx, s.DB, table)
+	if err != nil {
+		return 0, err
+	}
+	where, args, err := buildWhereClauseFromFilters(filters, colTypes)
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	err = s.DB.GetContext(ctx, &n, `SELECT COUNT(*) FROM `+quoteIdentifier(table)+where, args...)
+	return n, err
+}
+
+func (s *SqliteAdapter) CreateRow(ctx context.Context, table string, fields []types.FieldValue) error {
+	colTypes, err := getColumnTypes(ctx, s.DB, table)
+	if err != nil {
+		return err
+	}
+	cols, vals := common.FieldsToInsert(fields)
+	if err := common.CheckColumns(colTypes, cols, table); err != nil {
+		return err
+	}
+	q := `INSERT INTO ` + quoteIdentifier(table)
+	if len(cols) == 0 {
+		q += ` DEFAULT VALUES`
+	} else {
+		quoted := make([]string, len(cols))
+		ph := make([]string, len(cols))
+		for i, c := range cols {
+			quoted[i] = quoteIdentifier(c)
+			ph[i] = "?"
+			if v, ok := vals[i].(string); ok {
+				if vals[i], err = convertToType(v, colTypes[c]); err != nil {
+					return fmt.Errorf("column %s: %w", c, err)
+				}
+			}
+		}
+		q += ` (` + strings.Join(quoted, ", ") + `) VALUES (` + strings.Join(ph, ", ") + `)`
+	}
+	_, err = s.DB.ExecContext(ctx, q, vals...)
 	return err
 }
 
-func (s *SqliteAdapter) UpdateRow(table string, cols []string, data []string, identity types.RowIdentity) error {
-	if len(cols) != len(data) {
-		return fmt.Errorf("columns and values length mismatch")
-	}
+func (s *SqliteAdapter) UpdateRow(ctx context.Context, table string, fields []types.FieldValue, identity types.RowIdentity) error {
 	if len(identity.Columns) == 0 || len(identity.Columns) != len(identity.Values) {
 		return fmt.Errorf("primary key identity is required")
 	}
-
-	colTypes, err := getColumnTypes(context.Background(), s.DB, table)
+	colTypes, err := getColumnTypes(ctx, s.DB, table)
 	if err != nil {
 		return err
 	}
-
 	args := []any{}
-	setParts := []string{}
-	for i, col := range cols {
-		dbType, ok := colTypes[col]
-		if !ok {
-			return fmt.Errorf("column %s not found in table %s", col, table)
+	var set []string
+	for _, f := range fields {
+		if f.Kind == "default" {
+			continue
 		}
-
-		value, err := convertFormValue(data[i], dbType)
-		if err != nil {
-			return fmt.Errorf("failed to convert value for column %s: %w", col, err)
+		if err := common.CheckColumns(colTypes, []string{f.Column}, table); err != nil {
+			return err
 		}
-
-		args = append(args, value)
-		setParts = append(setParts, fmt.Sprintf(`%s = ?`, quoteIdentifier(col)))
+		v := common.FieldValueArg(f)
+		if str, ok := v.(string); ok {
+			if v, err = convertToType(str, colTypes[f.Column]); err != nil {
+				return fmt.Errorf("column %s: %w", f.Column, err)
+			}
+		}
+		args = append(args, v)
+		set = append(set, quoteIdentifier(f.Column)+` = ?`)
 	}
-
-	whereParts := []string{}
-	for i, col := range identity.Columns {
-		dbType, ok := colTypes[col]
-		if !ok {
-			return fmt.Errorf("primary key column %s not found in table %s", col, table)
-		}
-
-		value, err := convertToType(identity.Values[i], dbType)
-		if err != nil {
-			return fmt.Errorf("failed to convert primary key value for column %s: %w", col, err)
-		}
-
-		args = append(args, value)
-		whereParts = append(whereParts, fmt.Sprintf(`%s = ?`, quoteIdentifier(col)))
+	if len(set) == 0 {
+		return fmt.Errorf("nothing to update")
 	}
-
-	query := fmt.Sprintf(`UPDATE %s SET %s WHERE %s;`, quoteIdentifier(table), strings.Join(setParts, ", "), strings.Join(whereParts, " AND "))
-	res, err := s.DB.Exec(query, args...)
+	where, wargs, err := identityWhere(identity, colTypes, table)
 	if err != nil {
 		return err
 	}
-	if rows, err := res.RowsAffected(); err == nil && rows == 0 {
-		return fmt.Errorf("no rows updated")
+	res, err := s.DB.ExecContext(ctx, `UPDATE `+quoteIdentifier(table)+` SET `+strings.Join(set, ", ")+where, append(args, wargs...)...)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("no rows updated: the row may have changed or been deleted")
 	}
 	return nil
 }
 
-func (s *SqliteAdapter) DeleteRow(table string, identity types.RowIdentity) error {
+func (s *SqliteAdapter) DeleteRow(ctx context.Context, table string, identity types.RowIdentity) error {
 	if len(identity.Columns) == 0 || len(identity.Columns) != len(identity.Values) {
 		return fmt.Errorf("primary key identity is required")
 	}
-
-	colTypes, err := getColumnTypes(context.Background(), s.DB, table)
+	colTypes, err := getColumnTypes(ctx, s.DB, table)
 	if err != nil {
 		return err
 	}
-
-	args := []any{}
-	whereParts := []string{}
-	for i, col := range identity.Columns {
-		dbType, ok := colTypes[col]
-		if !ok {
-			return fmt.Errorf("primary key column %s not found in table %s", col, table)
-		}
-
-		value, err := convertToType(identity.Values[i], dbType)
-		if err != nil {
-			return fmt.Errorf("failed to convert primary key value for column %s: %w", col, err)
-		}
-
-		args = append(args, value)
-		whereParts = append(whereParts, fmt.Sprintf(`%s = ?`, quoteIdentifier(col)))
-	}
-
-	query := fmt.Sprintf(`DELETE FROM %s WHERE %s;`, quoteIdentifier(table), strings.Join(whereParts, " AND "))
-	res, err := s.DB.Exec(query, args...)
+	where, args, err := identityWhere(identity, colTypes, table)
 	if err != nil {
 		return err
 	}
-	if rows, err := res.RowsAffected(); err == nil && rows == 0 {
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM `+quoteIdentifier(table)+where, args...)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
 		return fmt.Errorf("no rows deleted")
 	}
 	return nil
 }
 
-func (s *SqliteAdapter) GetRowsForTableByFilters(table string, filters types.TableFilter) ([][]string, []string, int, error) {
-	colTypes, err := getColumnTypes(context.Background(), s.DB, table)
+func identityWhere(identity types.RowIdentity, colTypes map[string]string, table string) (string, []any, error) {
+	if err := common.CheckColumns(colTypes, identity.Columns, table); err != nil {
+		return "", nil, err
+	}
+	parts := make([]string, len(identity.Columns))
+	args := make([]any, len(identity.Columns))
+	for i, c := range identity.Columns {
+		v, err := convertToType(identity.Values[i], colTypes[c])
+		if err != nil {
+			return "", nil, fmt.Errorf("primary key %s: %w", c, err)
+		}
+		parts[i] = quoteIdentifier(c) + ` = ?`
+		args[i] = v
+	}
+	return " WHERE " + strings.Join(parts, " AND "), args, nil
+}
+
+func (s *SqliteAdapter) Stats(ctx context.Context) (types.Stats, error) {
+	st := types.Stats{Engine: "SQLite", CacheHit: -1, Connections: -1}
+	var pageCount, pageSize int64
+	if err := s.DB.QueryRowContext(ctx, `SELECT sqlite_version(), (SELECT page_count FROM pragma_page_count()), (SELECT page_size FROM pragma_page_size())`).
+		Scan(&st.Version, &pageCount, &pageSize); err != nil {
+		return st, err
+	}
+	st.SizeBytes = pageCount * pageSize
+	var file string
+	_ = s.DB.GetContext(ctx, &file, `SELECT file FROM pragma_database_list WHERE name = 'main'`)
+	st.Database = file
+
+	tables, err := s.ListTables(ctx)
 	if err != nil {
-		return nil, nil, 0, err
+		return st, err
 	}
-
-	where, args, err := buildWhereClauseFromFilters(filters.Filters, colTypes)
-	if err != nil {
-		return nil, nil, 0, err
+	for _, t := range tables {
+		if t.IsView() {
+			st.ViewCount++
+			continue
+		}
+		st.TableCount++
+		st.Largest = append(st.Largest, types.TableSize{Name: t.Name, Rows: t.Rows, TotalBytes: -1, IndexBytes: -1})
 	}
-
-	countQuery := fmt.Sprintf(`SELECT COUNT(*) FROM %s%s;`, quoteIdentifier(table), where)
-	count := 0
-	if err := s.DB.Get(&count, countQuery, args...); err != nil {
-		return nil, nil, 0, err
-	}
-
-	query := fmt.Sprintf(`SELECT * FROM %s%s`, quoteIdentifier(table), where)
-	if strings.TrimSpace(filters.Sort) != "" {
-		query += fmt.Sprintf(` ORDER BY %s`, quoteIdentifier(filters.Sort))
-		if strings.EqualFold(filters.Dir, "desc") {
-			query += ` DESC`
-		} else {
-			query += ` ASC`
+	_ = s.DB.GetContext(ctx, &st.IndexCount, `SELECT count(*) FROM sqlite_master WHERE type = 'index'`)
+	// Largest by row count; SQLite has no per-table size without dbstat.
+	for i := 1; i < len(st.Largest); i++ {
+		for j := i; j > 0 && st.Largest[j].Rows > st.Largest[j-1].Rows; j-- {
+			st.Largest[j], st.Largest[j-1] = st.Largest[j-1], st.Largest[j]
 		}
 	}
-
-	if filters.Take <= 0 {
-		filters.Take = 25
+	if len(st.Largest) > 8 {
+		st.Largest = st.Largest[:8]
 	}
-	if filters.Skip < 0 {
-		filters.Skip = 0
-	}
-	query += ` LIMIT ? OFFSET ?`
-	queryArgs := append(append([]any{}, args...), filters.Take, filters.Skip)
-
-	rows, cols, err := getRowsColumnsFromQueryString(context.Background(), s.DB, query, queryArgs)
-	if err != nil {
-		return nil, nil, 0, err
-	}
-
-	return rows, cols, count, nil
+	return st, nil
 }
+
+// countTimeout bounds exact counts in the sidebar for big files.
+const countTimeout = 2 * time.Second

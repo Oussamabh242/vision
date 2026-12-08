@@ -18,7 +18,7 @@ func main() {
 	godotenv.Load()
 
 	env := env.NewEnv()
-	cfg := internal.NewConfig()
+	cfg := internal.NewConfig(env)
 
 	server := server.NewServer(cfg.Logger, cfg.DB, env)
 

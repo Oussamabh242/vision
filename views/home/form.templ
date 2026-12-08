@@ -1,118 +1,164 @@
 package home
 
-templ ConnectionForm() {
-	<main class="flex-1 flex items-center justify-center p-8">
-		<div class="card bg-base-200 shadow-xl w-full max-w-lg">
-			<div class="card-body">
-				<!-- Form Header -->
-				<div class="text-center mb-2">
-					<div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 mb-4">
-						<svg class="w-7 h-7 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path>
-						</svg>
-					</div>
-					<h2 class="card-title justify-center text-2xl">New Connection</h2>
-					<p class="text-sm opacity-60 mt-1">Enter your database credentials to connect</p>
-				</div>
-				<!-- Connection Form -->
-				<form
-					class="space-y-4"
-					hx-post="/connections/connect"
-					hx-target="#connection-feedback"
-					hx-swap="innerHTML"
-				>
-					<!-- Connection Name -->
-					<fieldset class="fieldset">
-						<label class="fieldset-legend" for="conn-name">Connection Name</label>
-						<input
-							id="conn-name"
-							name="name"
-							type="text"
-							placeholder="e.g. Production DB"
-							class="input input-bordered w-full"
-						/>
-					</fieldset>
-					<!-- DB Type -->
-					<fieldset class="fieldset">
-						<label class="fieldset-legend" for="db-type">Database Type</label>
-						<select id="db-type" name="db_type" class="select select-bordered w-full">
-							<option value="postgresql">PostgreSQL</option>
-							<option value="mysql">MySQL</option>
-							<option value="sqlite">SQLite</option>
-						</select>
-					</fieldset>
-					<!-- Host & Port Row -->
-					<div class="grid grid-cols-3 gap-3">
-						<fieldset class="fieldset col-span-2">
-							<label class="fieldset-legend" for="host">Host</label>
-							<input
-								id="host"
-								name="host"
-								type="text"
-								placeholder="localhost"
-								class="input input-bordered w-full"
-							/>
-						</fieldset>
-						<fieldset class="fieldset">
-							<label class="fieldset-legend" for="port">Port</label>
-							<input
-								id="port"
-								name="port"
-								type="text"
-								placeholder="5432"
-								class="input input-bordered w-full"
-							/>
-						</fieldset>
-					</div>
-					<!-- Username -->
-					<fieldset class="fieldset">
-						<label class="fieldset-legend" for="username">Username</label>
-						<input
-							id="username"
-							name="username"
-							type="text"
-							placeholder="db_user"
-							class="input input-bordered w-full"
-						/>
-					</fieldset>
-					<!-- Password -->
-					<fieldset class="fieldset">
-						<label class="fieldset-legend" for="password">Password</label>
-						<input
-							id="password"
-							name="password"
-							type="password"
-							placeholder="••••••••"
-							class="input input-bordered w-full"
-						/>
-					</fieldset>
-					<fieldset class="fieldset">
-						<label class="fieldset-legend" for="dbname">Database Name / SQLite File Path</label>
-						<input
-							id="dbname"
-							name="dbname"
-							type="text"
-							placeholder="testdb or ./dev.db"
-							class="input input-bordered w-full"
-						/>
-					</fieldset>
-					<!-- Actions -->
-					<div class="card-actions justify-end pt-2">
-						<button
-							type="button"
-							class="btn btn-ghost"
-							hx-post="/connections/test"
-							hx-include="closest form"
-							hx-target="#connection-feedback"
-							hx-swap="innerHTML"
-						>
-							Test
-						</button>
-						<button type="submit" class="btn btn-primary">Connect</button>
-					</div>
-					<div id="connection-feedback" class="text-sm"></div>
-				</form>
+import (
+	"strconv"
+
+	"github.com/Oussamabh242/vision/handlers/shared"
+	"github.com/Oussamabh242/vision/views"
+)
+
+func formAction(c shared.DatabaseConn) string {
+	if c.Slug != "" {
+		return "/connections/" + c.Slug + "/edit"
+	}
+	return "/connections"
+}
+
+func portValue(c shared.DatabaseConn) string {
+	if c.Port <= 1 {
+		return ""
+	}
+	return strconv.Itoa(c.Port)
+}
+
+func engineKey(c shared.DatabaseConn) string {
+	if c.Slug == "" {
+		return "postgresql"
+	}
+	return c.DbType.Key()
+}
+
+templ ConnectionForm(c shared.DatabaseConn) {
+	<form
+		class="flex flex-col max-h-[90vh]"
+		hx-post={ formAction(c) }
+		hx-target="#connection-feedback"
+		hx-swap="innerHTML"
+		x-data={ "connForm(" + views.JSON(engineKey(c)) + ")" }
+	>
+		<div class="px-6 pt-5 pb-4 border-b border-base-300 flex items-start gap-3">
+			<div class="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center">
+				@views.Icon("database", "w-5 h-5")
 			</div>
+			<div class="flex-1">
+				if c.Slug != "" {
+					<h2 class="font-semibold text-lg">Edit { c.ConnectionName }</h2>
+					<p class="text-sm text-base-content/60">Leave the password empty to keep the saved one.</p>
+				} else {
+					<h2 class="font-semibold text-lg">New connection</h2>
+					<p class="text-sm text-base-content/60">Paste a connection URL or fill the fields.</p>
+				}
+			</div>
+			<a href="/" class="btn btn-ghost btn-sm btn-square" x-on:click.prevent="formOpen = false; history.replaceState(null, '', '/')">
+				@views.Icon("x", "w-4 h-4")
+			</a>
 		</div>
-	</main>
+		<div class="px-6 py-5 space-y-4 overflow-y-auto">
+			<input type="hidden" name="slug" value={ c.Slug }/>
+			<div class="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Database engine">
+				<label class="engine-option" x-bind:class="engine === 'postgresql' && 'engine-option-active'">
+					<input type="radio" name="db_type" value="postgresql" x-model="engine" class="sr-only"/>
+					@views.EngineMark("postgresql", "w-6 h-6 text-[10px]")
+					<span>PostgreSQL</span>
+				</label>
+				<label class="engine-option" x-bind:class="engine === 'sqlite' && 'engine-option-active'">
+					<input type="radio" name="db_type" value="sqlite" x-model="engine" class="sr-only"/>
+					@views.EngineMark("sqlite", "w-6 h-6 text-[10px]")
+					<span>SQLite</span>
+				</label>
+				<label class="engine-option opacity-50 cursor-not-allowed" title="MySQL support is on the roadmap">
+					@views.EngineMark("mysql", "w-6 h-6 text-[10px]")
+					<span>MySQL <span class="text-[10px] opacity-70">soon</span></span>
+				</label>
+			</div>
+			<fieldset class="fieldset" x-show="engine === 'postgresql'">
+				<legend class="fieldset-legend">Connection URL <span class="font-normal opacity-60">(optional)</span></legend>
+				<input type="text" class="input w-full font-mono text-xs" placeholder="postgres://user:password@host:5432/dbname?sslmode=require" x-on:input="parseURL($event.target.value)" autocomplete="off"/>
+			</fieldset>
+			<fieldset class="fieldset">
+				<legend class="fieldset-legend">Name</legend>
+				<input name="name" type="text" required class="input w-full" placeholder="e.g. Shop production" value={ c.ConnectionName } x-ref="name"/>
+			</fieldset>
+			<div class="grid grid-cols-3 gap-3" x-show="engine === 'postgresql'">
+				<fieldset class="fieldset col-span-2">
+					<legend class="fieldset-legend">Host</legend>
+					<input name="host" type="text" class="input w-full" placeholder="localhost" value={ c.Host } x-ref="host"/>
+				</fieldset>
+				<fieldset class="fieldset">
+					<legend class="fieldset-legend">Port</legend>
+					<input name="port" type="text" inputmode="numeric" class="input w-full" placeholder="5432" value={ portValue(c) } x-ref="port"/>
+				</fieldset>
+			</div>
+			<div class="grid grid-cols-2 gap-3" x-show="engine === 'postgresql'">
+				<fieldset class="fieldset">
+					<legend class="fieldset-legend">User</legend>
+					<input name="username" type="text" class="input w-full" placeholder="postgres" value={ c.Username } x-ref="user" autocomplete="off"/>
+				</fieldset>
+				<fieldset class="fieldset">
+					<legend class="fieldset-legend">Password</legend>
+					<input name="password" type="password" class="input w-full" placeholder={ passwordPlaceholder(c) } x-ref="password" autocomplete="new-password"/>
+				</fieldset>
+			</div>
+			<fieldset class="fieldset">
+				<legend class="fieldset-legend" x-text="engine === 'sqlite' ? 'Database file path' : 'Database'">Database</legend>
+				<input name="dbname" type="text" required class="input w-full font-mono text-sm" x-bind:placeholder="engine === 'sqlite' ? '/path/to/app.db' : 'app_production'" value={ c.DbName } x-ref="dbname"/>
+			</fieldset>
+			<div class="grid grid-cols-2 gap-3">
+				<fieldset class="fieldset">
+					<legend class="fieldset-legend">Environment</legend>
+					<select name="env" class="select w-full" x-on:change="if ($event.target.value === 'production') $refs.ro.checked = true">
+						for _, e := range shared.Environments {
+							<option value={ e } selected?={ c.Env == e }>{ e }</option>
+						}
+					</select>
+				</fieldset>
+				<fieldset class="fieldset" x-show="engine === 'postgresql'">
+					<legend class="fieldset-legend">SSL</legend>
+					<select name="ssl_mode" class="select w-full" x-ref="ssl">
+						<option value="" selected?={ c.SSLMode == "" }>auto (off for localhost)</option>
+						<option value="disable" selected?={ c.SSLMode == "disable" }>disable</option>
+						<option value="require" selected?={ c.SSLMode == "require" }>require</option>
+						<option value="verify-ca" selected?={ c.SSLMode == "verify-ca" }>verify-ca</option>
+						<option value="verify-full" selected?={ c.SSLMode == "verify-full" }>verify-full</option>
+					</select>
+				</fieldset>
+			</div>
+			<label class="flex items-start gap-3 rounded-box border border-base-300 p-3 cursor-pointer">
+				<input type="checkbox" name="read_only" class="toggle toggle-sm toggle-primary mt-0.5" checked?={ c.ReadOnly } x-ref="ro"/>
+				<span>
+					<span class="text-sm font-medium flex items-center gap-1.5">@views.Icon("lock", "w-3.5 h-3.5") Read-only</span>
+					<span class="text-xs text-base-content/60 block">Block every write from the grid, the SQL editor and the AI. Recommended for production.</span>
+				</span>
+			</label>
+			<div id="connection-feedback" class="text-sm"></div>
+		</div>
+		<div class="px-6 py-4 border-t border-base-300 flex items-center justify-end gap-2 bg-base-200/40">
+			<button
+				type="button"
+				class="btn btn-ghost btn-sm"
+				hx-post="/connections/test"
+				hx-include="closest form"
+				hx-target="#connection-feedback"
+				hx-swap="innerHTML"
+				hx-indicator="#conn-test-spin"
+			>
+				<span id="conn-test-spin" class="loading loading-spinner loading-xs htmx-indicator"></span>
+				Test connection
+			</button>
+			<button type="submit" class="btn btn-primary btn-sm">
+				if c.Slug != "" {
+					Save changes
+				} else {
+					Save &amp; open
+				}
+			</button>
+		</div>
+	</form>
+}
+
+func passwordPlaceholder(c shared.DatabaseConn) string {
+	if c.Slug != "" {
+		return "unchanged"
+	}
+	return "••••••••"
 }
